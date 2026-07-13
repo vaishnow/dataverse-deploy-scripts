@@ -1,0 +1,47 @@
+<#
+.SYNOPSIS
+Exports the managed solution from the dev environment and version-tracks it via audit.ps1.
+
+.DESCRIPTION
+CI/CD building block (pipeline YAML comes later). Steps:
+  1. pac auth select -> dev profile
+  2. Read the solution version from the environment
+  3. pac solution export (managed) -> exports\<Name>_<version>_managed.zip
+  4. audit.ps1 <zip> -Stage -Commit  -> unpack + stage + commit the source tree
+
+One-time setup:
+  pac auth create --name dev --url <dev-env-url>
+
+.EXAMPLE
+.\export-solution.ps1
+.\export-solution.ps1 -AuthProfile dev -SolutionName <SolutionName> -SkipAudit
+#>
+param(
+    [string]$AuthProfile = "dev",
+    [string]$SolutionName = "<SolutionName>",
+    [switch]$SkipAudit
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+pac auth select --name $AuthProfile
+if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
+
+# Version from the environment -> zip named like the existing convention: <Name>_1_0_0_48_managed.zip
+$solutions = pac solution list --json | ConvertFrom-Json
+$solution = $solutions | Where-Object { $_.SolutionUniqueName -eq $SolutionName }
+if (-not $solution) { throw "Solution '$SolutionName' not found in the environment." }
+$version = $solution.VersionNumber -replace '\.', '_'
+
+if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
+$zipPath = "exports\$($SolutionName)_$($version)_managed.zip"
+
+pac solution export --name $SolutionName --path $zipPath --managed
+if ($LASTEXITCODE -ne 0) { throw "pac solution export failed." }
+if (-not (Test-Path $zipPath)) { throw "Export reported success but zip not found: $zipPath" }
+Write-Host "Exported: $zipPath"
+
+if (-not $SkipAudit) {
+    .\audit.ps1 -ZipPath $zipPath -Stage -Commit
+}
