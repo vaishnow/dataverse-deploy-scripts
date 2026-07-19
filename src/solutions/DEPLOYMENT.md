@@ -1,0 +1,197 @@
+# Deployment Toolkit
+
+PowerShell scripts that move the **<SolutionName>** solution and its assets between environments using the Power Platform CLI (`pac`). Building blocks for a CI/CD pipeline (pipeline YAML comes later); today they are run by hand from this folder.
+
+Two directions of flow:
+
+- **Push assets into dev** — get locally edited web resources (JS/HTML) and rebuilt plugin assemblies into the dev environment so they can be tested and then exported onward.
+- **Promote dev → staging** — export the managed solution from dev, version-track its source, and import it into staging.
+
+```
+ local edits                        dev env                         staging env
+ ───────────                        ───────                         ───────────
+ push-plugins.ps1     ─build+push─▶ plugins
+ push-webresources.ps1 ─round-trip─▶ web resources
+                                      │
+                    export-solution.ps1 ─export managed─▶ zip ─audit.ps1─▶ git
+                                      │
+                                      └────────── import-solution.ps1 ──────▶ imported
+                    (deploy-solution.ps1 chains the last two, optionally the first two)
+```
+
+## Prerequisites
+
+- [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`) on `PATH`.
+- **For plugin builds:** Visual Studio or Build Tools (MSBuild, located automatically via `vswhere`), and NuGet packages already restored (build each plugin solution once in Visual Studio — the scripts do not restore).
+- Run every script from this directory (`src/solutions/`) — all paths are relative to it.
+
+### One-time auth setup
+
+Each script selects a named auth profile. Create them once per machine (you sign in at the Microsoft prompt yourself):
+
+```powershell
+pac auth create --name dev --url <dev-env-url>
+pac auth create --name stg --url <staging-env-url>
+```
+
+## The mapping file
+
+`webresource-env-solution-map.json` (repo root) drives both push scripts. One environment, one solution, two asset lists:
+
+```json
+{
+  "environments": {
+    "<DevEnvironmentName>": {
+      "url": "<dev-env-url>",
+      "solutions": {
+        "<SolutionName>": {
+          "plugins": {
+            "<AssemblyName>": "<repo-relative path to .csproj>"
+          },
+          "webresources": {
+            "<logical name>": "<repo-relative path to local file>"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+- **`url`** — used by the env guard: each push verifies the active `pac` org's host matches this before doing anything.
+- **`webresources`** — key is the Dynamics logical name (e.g. `md_/Leasing/Scripts/Foo.js`, extension optional), value is the local source file. Add a line per web resource you want pushable.
+- **`plugins`** — key is the assembly name (must match both the built DLL name and the unpacked `PluginAssemblies\<name>-<guid>` folder), value is the `.csproj`. Add a line per plugin.
+
+Only mapped assets are pushed. To push something new, add it here first.
+
+## Scripts
+
+| Script | Purpose |
+|--------|---------|
+| `push-plugins.ps1` | Build mapped plugin assemblies (MSBuild) and upload each to dev via `pac plugin push`. |
+| `push-webresources.ps1` | Push mapped web-resource files into dev via a solution round-trip. Optional publish. |
+| `export-solution.ps1` | Export the managed solution from dev, then `audit.ps1` (unpack + commit source). |
+| `import-solution.ps1` | Import a managed zip into staging (async, plugins activated). |
+| `deploy-solution.ps1` | Chain: optional asset push → export → import. |
+| `audit.ps1` | Unpack a solution zip into the version-tracked source tree, optionally stage + commit. |
+
+### push-plugins.ps1
+
+```powershell
+.\push-plugins.ps1                       # build mapped plugins (Debug) and push to dev
+.\push-plugins.ps1 -Configuration Release
+```
+
+For each mapped plugin: resolves its assembly id from the committed `PluginAssemblies\<name>-<guid>` folder name, verifies the `.csproj`, then (after the env guard) MSBuilds it and runs `pac plugin push --type Assembly --pluginId <guid> --pluginFile <dll>`.
+
+Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must be registered in dev with the Plugin Registration Tool first — this script does not create registrations.
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `-AuthProfile` | `dev` | pac auth profile. |
+| `-Configuration` | `Debug` | `Debug` or `Release`. |
+| `-SolutionName` | `<SolutionName>` | Which map solution's `plugins` block to read. |
+| `-Environment` | `<DevEnvironmentName>` | Which map environment. |
+| `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
+
+### push-webresources.ps1
+
+```powershell
+.\push-webresources.ps1                  # push to dev, publish pending
+.\push-webresources.ps1 -Publish         # push and publish (changes go live)
+```
+
+`pac` has no web-resource write command, so this round-trips the containing solution: export unmanaged → unpack → overwrite each mapped content file from its local source → pack → import back into dev. Both the source-file check and the unpacked-target check fail *before* any copy, so a stale map never produces a partial push. `-Publish` adds `--publish-changes` so form/script changes are live immediately; without it, publish is still pending.
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `-AuthProfile` | `dev` | pac auth profile. |
+| `-Publish` | (off) | Publish customizations on import. |
+| `-SolutionName` | `<SolutionName>` | Which map solution's `webresources` block. |
+| `-Environment` | `<DevEnvironmentName>` | Which map environment. |
+| `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
+
+### export-solution.ps1
+
+```powershell
+.\export-solution.ps1                     # export managed from dev + audit commit
+.\export-solution.ps1 -SkipAudit          # export only, no source-tree commit
+```
+
+Reads the solution version from the environment, exports a managed zip to `exports\<Name>_<version>_managed.zip`, then (unless `-SkipAudit`) runs `audit.ps1 -Stage -Commit` to unpack and commit the source tree.
+
+### import-solution.ps1
+
+```powershell
+.\import-solution.ps1                      # newest zip in exports\, confirm before import
+.\import-solution.ps1 -ZipPath exports\..._managed.zip
+.\import-solution.ps1 -Force               # no confirmation (CI)
+```
+
+Imports a managed zip into staging with `--activate-plugins --async`. Prompts for confirmation (showing the target org) unless `-Force`.
+
+### deploy-solution.ps1
+
+```powershell
+.\deploy-solution.ps1                       # export dev → import staging (confirm)
+.\deploy-solution.ps1 -Force                # no confirmation (CI)
+.\deploy-solution.ps1 -SkipAudit            # skip the source-tree commit
+.\deploy-solution.ps1 -PushAssets           # build+push plugins and web resources into dev first
+.\deploy-solution.ps1 -PushAssets -Configuration Release
+```
+
+With `-PushAssets`, runs Step 0a (plugins) and Step 0b (web resources, forced `-Publish`) into dev before the export. Web resources are force-published here because unpublished content is not reliably carried by a solution export — shipping a managed zip with stale script content to staging would fail silently.
+
+| Param | Default | Notes |
+|-------|---------|-------|
+| `-DevProfile` | `dev` | Source (export) profile. |
+| `-StagingProfile` | `stg` | Target (import) profile. |
+| `-SolutionName` | `<SolutionName>` | Solution to export. |
+| `-PushAssets` | (off) | Run the plugin + web-resource push first. |
+| `-Configuration` | `Debug` | Plugin build config when `-PushAssets`. |
+| `-SkipAudit` | (off) | Skip the source-tree commit. |
+| `-Force` | (off) | Skip the staging import confirmation. |
+
+## Common workflows
+
+**Edit a form script, test it in dev:**
+```powershell
+.\push-webresources.ps1 -Publish
+```
+
+**Rebuild a plugin, test it in dev:**
+```powershell
+.\push-plugins.ps1                          # or -Configuration Release
+```
+
+**Promote everything to staging in one shot:**
+```powershell
+.\deploy-solution.ps1 -PushAssets
+```
+Pushes plugins + web resources to dev (published), exports the managed solution, commits the source tree, then imports into staging (confirm at the prompt).
+
+**Just re-export and version-track dev (no staging):**
+```powershell
+.\export-solution.ps1
+```
+
+## Safety
+
+- **Env guard** — both push scripts verify the active `pac` org host matches the map `url` before touching anything, so a re-pointed profile can't push into the wrong environment.
+- **Dev only for pushes** — pushes target dev (the recoverable source env); they never write to staging.
+- **Fail-fast, all-or-nothing** — missing local files, missing csproj, unresolved plugin ids, or web resources absent from the export all throw *before* any build/copy/upload.
+- **Failure leaves evidence** — on failure the push work folder under `exports\` is kept for inspection (cleaned only on success). `exports\` is gitignored.
+- **Same-version re-import** — pushing unmanaged content back into dev at the same version updates in place; no version bump needed.
+
+## Verification
+
+1. Parse-check: `[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path .\<script>.ps1), [ref]$null, [ref]$null)`.
+2. `pac auth select --name dev; pac org who` — confirm the dev URL (env guard will pass).
+3. `pac solution list` — confirm `<SolutionName>` is present and unmanaged in dev.
+4. No-op web-resource push (untouched files) proves the full round-trip without changing behavior.
+5. Guard test: run a push with `-AuthProfile stg` — expect the env-mismatch throw, nothing exported.
+6. Real test: add a comment marker to one JS, `.\push-webresources.ps1 -Publish`, verify on the form (Ctrl+F5); or `.\push-plugins.ps1` and trigger the plugin in dev.
+
+## Related
+
+- [README.md](README.md) — the `audit.ps1` solution version tracker (line-level `git diff` between exports).
