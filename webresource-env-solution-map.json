@@ -1,0 +1,19 @@
+{
+  "environments": {
+    "<DevEnvironmentName>": {
+      "url": "<dev-env-url>",
+      "solutions": {
+        "<SolutionName>": {
+          "plugins": {
+            "<AssemblyName>": "<path/to/Assembly/Assembly.csproj>",
+            "<AnotherAssemblyName>": "<path/to/AnotherAssembly/AnotherAssembly.csproj>"
+          },
+          "webresources": {
+            "<publisher_/path/to/script.js>": "<path/to/local/script.js>",
+            "<publisher_/path/to/page.html>": "<path/to/local/page.html>"
+          }
+        }
+      }
+    }
+  }
+}
