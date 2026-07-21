@@ -24,7 +24,7 @@ param(
     [switch]$SkipAudit,
     [switch]$Force,
     [switch]$PushAssets,
-    [ValidateSet("Debug", "Release")][string]$Configuration = "Debug"
+    [ValidateSet("Debug", "Release")][string]$Configuration
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +34,7 @@ Set-Location $PSScriptRoot
 $cfg = Get-DeployConfig -SolutionName $SolutionName
 if (-not $SrcProfile) { $SrcProfile = $cfg.SrcProfile }
 if (-not $TargetProfile) { $TargetProfile = $cfg.TargetProfile }
+if (-not $Configuration) { $Configuration = $cfg.Settings.PluginConfiguration }
 $SolutionName = $cfg.SolutionName
 
 if ($PushAssets) {

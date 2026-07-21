@@ -24,6 +24,7 @@ to override.
 param(
     [Parameter(Mandatory)][string]$ZipPath,
     [string]$SolutionName,
+    [ValidateSet("Managed", "Unmanaged")][string]$PackType,
     [switch]$Stage,
     [switch]$Commit,
     [switch]$sc    # shorthand for -Stage -Commit
@@ -37,12 +38,16 @@ Set-Location $PSScriptRoot
 
 if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }
 
-if (-not $SolutionName) { $SolutionName = (Get-DeployConfig).SolutionName }
+if (-not $SolutionName -or -not $PackType) {
+    $cfg = Get-DeployConfig
+    if (-not $SolutionName) { $SolutionName = $cfg.SolutionName }
+    if (-not $PackType) { $PackType = $cfg.Settings.ExportType }
+}
 $folder = $SolutionName
 $temp = "$folder.unpacking"
 if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
 
-$output = pac solution unpack -z $ZipPath -f $temp -p Managed
+$output = pac solution unpack -z $ZipPath -f $temp -p $PackType
 if ($LASTEXITCODE -ne 0) {
     try { Remove-Item $temp -Recurse -Force -ErrorAction Stop } catch {}
     throw "pac solution unpack failed for $ZipPath"

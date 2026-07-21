@@ -3,6 +3,26 @@
   "activeSolution": "<SolutionName>",
   "srcProfile": "<srcProfile>",
   "targetProfile": "stg",
+  "settings": {
+    "solutionExport": {
+      "type": "Managed",
+      "autoCommit": true
+    },
+    "import": {
+      "mode": "update",
+      "maxAsyncWaitMinutes": 60,
+      "activatePlugins": true,
+      "publishChanges": false,
+      "skipLowerVersion": false,
+      "forceOverwrite": false,
+      "requireConfirm": true
+    },
+    "pluginPush": {
+      "configuration": "Debug",
+      "msbuildVerbosity": "minimal",
+      "restore": false
+    }
+  },
   "environments": {
     "<DevEnvironmentName>": {
       "url": "<dev-env-url>",

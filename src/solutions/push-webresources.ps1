@@ -46,7 +46,7 @@ $repoRoot = $cfg.RepoRoot
 if (-not $cfg.EnvNode) { throw "Environment '$Environment' not found in $($cfg.MapPath)." }
 $solution = $cfg.SolutionNode
 if (-not $solution -or -not $solution.webresources) { throw "Solution '$SolutionName' has no webresources in $($cfg.MapPath)." }
-$webresources = $solution.webresources.PSObject.Properties
+$webresources = @($solution.webresources.PSObject.Properties)
 
 # 1. Verify every local source file exists before any pac call.
 $missingLocal = @()
@@ -103,8 +103,9 @@ $pushZip = "$work\$($SolutionName)_push.zip"
 pac solution pack -z $pushZip -f $unpacked -p Unmanaged
 if ($LASTEXITCODE -ne 0) { throw "pac solution pack failed." }
 
-if ($Publish) { pac solution import --path $pushZip --async --max-async-wait-time 60 --publish-changes }
-else { pac solution import --path $pushZip --async --max-async-wait-time 60 }
+$wait = $cfg.Settings.ImportMaxAsyncWaitMin
+if ($Publish) { pac solution import --path $pushZip --async --max-async-wait-time $wait --publish-changes }
+else { pac solution import --path $pushZip --async --max-async-wait-time $wait }
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 
 Remove-Item $work -Recurse -Force

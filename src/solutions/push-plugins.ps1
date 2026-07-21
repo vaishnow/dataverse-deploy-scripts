@@ -32,7 +32,7 @@ param(
     [string]$Environment,
     [string]$SolutionName,
     [string]$MapPath,
-    [ValidateSet("Debug", "Release")][string]$Configuration = "Debug",
+    [ValidateSet("Debug", "Release")][string]$Configuration,
     [switch]$RefreshIds
 )
 
@@ -42,6 +42,7 @@ Set-Location $PSScriptRoot
 
 $cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
+if (-not $Configuration) { $Configuration = $cfg.Settings.PluginConfiguration }
 $Environment = $cfg.Environment
 $SolutionName = $cfg.SolutionName
 $repoRoot = $cfg.RepoRoot
@@ -92,10 +93,14 @@ $buildLog = "exports\push-plugins-build.log"
 if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
 Remove-Item $buildLog -ErrorAction SilentlyContinue
 
+$verbosity = $cfg.Settings.PluginMsbuildVerbosity
 foreach ($j in $jobs) {
     Write-Host "Building $($j.Name) ($Configuration)..."
     "===== $($j.Name) ($Configuration) =====" | Add-Content $buildLog
-    & $msbuild $j.Csproj /p:Configuration=$Configuration /v:minimal /nologo *>> $buildLog
+    $buildArgs = @($j.Csproj)
+    if ($cfg.Settings.PluginRestore) { $buildArgs += '/restore' }
+    $buildArgs += @("/p:Configuration=$Configuration", "/v:$verbosity", '/nologo')
+    & $msbuild @buildArgs *>> $buildLog
     if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $($j.Name). See $buildLog" }
 
     $dll = Join-Path (Split-Path $j.Csproj) "bin\$Configuration\$($j.Name).dll"

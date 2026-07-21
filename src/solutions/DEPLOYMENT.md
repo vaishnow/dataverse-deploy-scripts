@@ -80,6 +80,43 @@ Only mapped assets are pushed. To push something new, add it here first.
 
 To point the whole toolkit at a different solution, environment, or profile, edit the top-level config keys **here only** — no script changes. To switch solution, set `activeSolution` (and ensure a matching block exists under `environments.<env>.solutions`). To switch environment or profiles, set `activeEnvironment` / `srcProfile` / `targetProfile`. The shared loader `_deploy-common.ps1` (`Get-DeployConfig`) feeds these into every script.
 
+### Settings
+
+An optional top-level `settings` block tunes how the scripts operate. **Every key is optional** — an absent key (or an absent `settings` block entirely) uses the default, which reproduces the original hardcoded behavior.
+
+```json
+"settings": {
+  "solutionExport": { "type": "Managed", "autoCommit": true },
+  "import": {
+    "mode": "update",
+    "maxAsyncWaitMinutes": 60,
+    "activatePlugins": true,
+    "publishChanges": false,
+    "skipLowerVersion": false,
+    "forceOverwrite": false,
+    "requireConfirm": true
+  },
+  "pluginPush": { "configuration": "Debug", "msbuildVerbosity": "minimal", "restore": false }
+}
+```
+
+| Key | Default | Effect |
+|-----|---------|--------|
+| `solutionExport.type` | `Managed` | Export type. Drives `pac solution export --managed`, the zip suffix (`_managed`/`_unmanaged`), **and** the `audit` unpack `-p` — all in lockstep. |
+| `solutionExport.autoCommit` | `true` | Whether `export-solution` runs the audit stage+commit. `false` = refresh the unpacked tree only, no git. |
+| `import.mode` | `update` | `update` (plain), `upgrade` (`--stage-and-upgrade`), or `holding` (`--import-as-holding`). |
+| `import.maxAsyncWaitMinutes` | `60` | `--max-async-wait-time` for the staging import and the webresource round-trip import. |
+| `import.activatePlugins` | `true` | `--activate-plugins`. |
+| `import.publishChanges` | `false` | `--publish-changes` on the staging import. |
+| `import.skipLowerVersion` | `false` | `--skip-lower-version` (idempotent re-import). |
+| `import.forceOverwrite` | `false` | `--force-overwrite` (overwrite unmanaged customizations). |
+| `import.requireConfirm` | `true` | Show the y/N prompt before import. `-Force` always skips it regardless. |
+| `pluginPush.configuration` | `Debug` | Build configuration for `push-plugins` / `deploy -PushAssets`. |
+| `pluginPush.msbuildVerbosity` | `minimal` | MSBuild `/v:` level. |
+| `pluginPush.restore` | `false` | Run MSBuild `/restore` before build (removes the "restore in Visual Studio first" prerequisite). |
+
+The **webresource round-trip stays Unmanaged** regardless of `solutionExport.type` — it must be editable to overwrite content, so it is not a setting.
+
 ## Scripts
 
 | Script | Purpose |

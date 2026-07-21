@@ -29,11 +29,14 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 . (Join-Path $PSScriptRoot '_deploy-common.ps1')
 
-if (-not $AuthProfile) { $AuthProfile = (Get-DeployConfig).TargetProfile }
+$cfg = Get-DeployConfig
+if (-not $AuthProfile) { $AuthProfile = $cfg.TargetProfile }
+$s = $cfg.Settings
 
 if (-not $ZipPath) {
-    $latest = Get-ChildItem "exports\*_managed.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $latest) { throw "No zip in exports\. Run export-solution.ps1 first or pass -ZipPath." }
+    $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
+    $latest = Get-ChildItem "exports\*_$suffix.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $latest) { throw "No *_$suffix.zip in exports\. Run export-solution.ps1 first or pass -ZipPath." }
     $ZipPath = $latest.FullName
 }
 if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }
@@ -45,11 +48,20 @@ Write-Host "Target profile : $AuthProfile"
 pac org who
 Write-Host "Solution zip   : $ZipPath"
 
-if (-not $Force) {
+if (-not $Force -and $s.ImportRequireConfirm) {
     $answer = Read-Host "Import this solution into the environment above? (y/N)"
     if ($answer -ne "y") { Write-Host "Aborted."; exit 1 }
 }
 
-pac solution import --path $ZipPath --activate-plugins --async --max-async-wait-time 60
+$importArgs = @('--path', $ZipPath, '--async', '--max-async-wait-time', $s.ImportMaxAsyncWaitMin)
+switch ($s.ImportMode) {
+    'upgrade' { $importArgs += '--stage-and-upgrade' }
+    'holding' { $importArgs += '--import-as-holding' }
+}
+if ($s.ImportActivatePlugins) { $importArgs += '--activate-plugins' }
+if ($s.ImportPublishChanges) { $importArgs += '--publish-changes' }
+if ($s.ImportSkipLowerVersion) { $importArgs += '--skip-lower-version' }
+if ($s.ImportForceOverwrite) { $importArgs += '--force-overwrite' }
+pac solution import @importArgs
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 Write-Host "Import completed."

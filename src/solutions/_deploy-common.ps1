@@ -40,6 +40,39 @@ function Get-DeployConfig
         SolutionNode   = $solNode
         SrcProfile     = $map.srcProfile
         TargetProfile  = $map.targetProfile
+        Settings       = (Resolve-DeploySettings $map.settings)
+    }
+}
+
+function Get-OrDefault($obj, $name, $default)
+{
+    if ($obj -and $null -ne $obj.$name) { return $obj.$name }
+    return $default
+}
+
+function Resolve-DeploySettings
+{
+    # Overlay the map's optional "settings" block on baked-in defaults, so an absent key
+    # preserves the original hardcoded behavior.
+    param($MapSettings)
+
+    $exp = if ($MapSettings) { $MapSettings.solutionExport } else { $null }
+    $imp = if ($MapSettings) { $MapSettings.import } else { $null }
+    $plg = if ($MapSettings) { $MapSettings.pluginPush } else { $null }
+
+    [pscustomobject]@{
+        ExportType             = Get-OrDefault $exp 'type' 'Managed'
+        ExportAutoCommit       = [bool](Get-OrDefault $exp 'autoCommit' $true)
+        ImportMode             = Get-OrDefault $imp 'mode' 'update'
+        ImportMaxAsyncWaitMin  = [int](Get-OrDefault $imp 'maxAsyncWaitMinutes' 60)
+        ImportActivatePlugins  = [bool](Get-OrDefault $imp 'activatePlugins' $true)
+        ImportPublishChanges   = [bool](Get-OrDefault $imp 'publishChanges' $false)
+        ImportSkipLowerVersion = [bool](Get-OrDefault $imp 'skipLowerVersion' $false)
+        ImportForceOverwrite   = [bool](Get-OrDefault $imp 'forceOverwrite' $false)
+        ImportRequireConfirm   = [bool](Get-OrDefault $imp 'requireConfirm' $true)
+        PluginConfiguration    = Get-OrDefault $plg 'configuration' 'Debug'
+        PluginMsbuildVerbosity = Get-OrDefault $plg 'msbuildVerbosity' 'minimal'
+        PluginRestore          = [bool](Get-OrDefault $plg 'restore' $false)
     }
 }
 

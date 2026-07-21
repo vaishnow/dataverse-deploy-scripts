@@ -32,24 +32,28 @@ Set-Location $PSScriptRoot
 $cfg = Get-DeployConfig -SolutionName $SolutionName
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
 $SolutionName = $cfg.SolutionName
+$s = $cfg.Settings
 
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
-# Version from the environment -> zip named like the existing convention: <Name>_1_0_0_48_managed.zip
+# Version from the environment -> zip named like the existing convention: <Name>_1_0_0_48_<type>.zip
 $solutions = pac solution list --json | ConvertFrom-Json
 $solution = $solutions | Where-Object { $_.SolutionUniqueName -eq $SolutionName }
 if (-not $solution) { throw "Solution '$SolutionName' not found in the environment." }
 $version = $solution.VersionNumber -replace '\.', '_'
 
+$suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
 if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
-$zipPath = "exports\$($SolutionName)_$($version)_managed.zip"
+$zipPath = "exports\$($SolutionName)_$($version)_$suffix.zip"
 
-pac solution export --name $SolutionName --path $zipPath --managed
+$exportArgs = @('--name', $SolutionName, '--path', $zipPath)
+if ($s.ExportType -eq 'Managed') { $exportArgs += '--managed' }
+pac solution export @exportArgs
 if ($LASTEXITCODE -ne 0) { throw "pac solution export failed." }
 if (-not (Test-Path $zipPath)) { throw "Export reported success but zip not found: $zipPath" }
 Write-Host "Exported: $zipPath"
 
 if (-not $SkipAudit) {
-    .\audit.ps1 -ZipPath $zipPath -SolutionName $SolutionName -Stage -Commit
+    .\audit.ps1 -ZipPath $zipPath -SolutionName $SolutionName -PackType $s.ExportType -Stage:$s.ExportAutoCommit -Commit:$s.ExportAutoCommit
 }
