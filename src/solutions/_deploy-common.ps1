@@ -3,7 +3,7 @@ Shared helpers for the deployment scripts. Dot-source only (functions, no top-le
   . (Join-Path $PSScriptRoot '_deploy-common.ps1')
 
 Get-DeployConfig reads the switchable identifiers (active environment, active solution,
-dev/staging profiles) from webresource-env-solution-map.json so switching the toolkit's
+dev/staging profiles) from solution-deploy-map.json so switching the toolkit's
 target is a one-place edit. Assert-EnvGuard is the shared "am I pointed at the right org"
 check used by the push scripts.
 #>
@@ -12,7 +12,7 @@ function Get-DeployConfig
 {
     param([string]$Environment, [string]$SolutionName, [string]$MapPath)
 
-    if (-not $MapPath) { $MapPath = Join-Path $PSScriptRoot '..\..\webresource-env-solution-map.json' }
+    if (-not $MapPath) { $MapPath = Join-Path $PSScriptRoot '..\..\solution-deploy-map.json' }
     if (-not (Test-Path $MapPath)) { throw "Mapping file not found: $MapPath" }
 
     $mapFull = (Resolve-Path $MapPath).Path

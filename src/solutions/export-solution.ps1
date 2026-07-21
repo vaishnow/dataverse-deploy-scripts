@@ -9,7 +9,7 @@ CI/CD building block (pipeline YAML comes later). Steps:
   3. pac solution export (managed) -> exports\<Name>_<version>_managed.zip
   4. audit.ps1 <zip> -Stage -Commit  -> unpack + stage + commit the source tree
 
-Profile and solution default to the map config (webresource-env-solution-map.json:
+Profile and solution default to the map config (solution-deploy-map.json:
 srcProfile / activeSolution); pass -AuthProfile / -SolutionName to override.
 
 One-time setup:

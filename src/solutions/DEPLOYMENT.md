@@ -36,7 +36,7 @@ pac auth create --name stg --url <staging-env-url>
 
 ## The mapping file
 
-`webresource-env-solution-map.json` (repo root) is the single source of truth for every script — both the **switchable config** (which environment, solution, and auth profiles the toolkit targets) and the **asset lists** (which web resources and plugins are pushable):
+`solution-deploy-map.json` (repo root) is the single source of truth for every script — both the **switchable config** (which environment, solution, and auth profiles the toolkit targets) and the **asset lists** (which web resources and plugins are pushable):
 
 ```json
 {
@@ -111,7 +111,7 @@ Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must b
 | `-Configuration` | `Debug` | `Debug` or `Release`. |
 | `-SolutionName` | map config (`activeSolution`) | Which map solution's `plugins` block to read. |
 | `-Environment` | map config (`activeEnvironment`) | Which map environment. |
-| `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
+| `-MapPath` | `..\..\solution-deploy-map.json` | Mapping file. |
 
 ### push-webresources.ps1
 
@@ -128,7 +128,7 @@ Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must b
 | `-Publish` | (off) | Publish customizations on import. |
 | `-SolutionName` | map config (`activeSolution`) | Which map solution's `webresources` block. |
 | `-Environment` | map config (`activeEnvironment`) | Which map environment. |
-| `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
+| `-MapPath` | `..\..\solution-deploy-map.json` | Mapping file. |
 
 ### export-solution.ps1
 

@@ -1,7 +1,7 @@
 {
   "activeEnvironment": "<DevEnvironmentName>",
   "activeSolution": "<SolutionName>",
-  "srcProfile": "dev",
+  "srcProfile": "<srcProfile>",
   "targetProfile": "stg",
   "environments": {
     "<DevEnvironmentName>": {

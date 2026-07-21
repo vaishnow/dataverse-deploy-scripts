@@ -8,7 +8,7 @@ CI/CD building block (pipeline YAML comes later). Steps:
   2. Show the target environment + zip, confirm (skip with -Force, for pipelines)
   3. pac solution import (managed, async, plugins activated)
 
-Profile defaults to the map config (webresource-env-solution-map.json: targetProfile);
+Profile defaults to the map config (solution-deploy-map.json: targetProfile);
 pass -AuthProfile to override.
 
 One-time setup:

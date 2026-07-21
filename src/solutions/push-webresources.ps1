@@ -4,7 +4,7 @@ Pushes local web-resource script files into the dev environment via a pac soluti
 
 .DESCRIPTION
 pac CLI has no web-resource write command, so this round-trips the containing solution:
-  1. Load webresource-env-solution-map.json (logical name -> local path)
+  1. Load solution-deploy-map.json (logical name -> local path)
   2. Verify every local source file exists
   3. pac auth select -> dev profile; guard that the profile's org matches the map url
   4. pac solution export (unmanaged) -> unpack
@@ -15,7 +15,7 @@ pac CLI has no web-resource write command, so this round-trips the containing so
 Runs against dev only (the source env, recoverable). On failure the work folder under
 exports\ is left in place for inspection.
 
-Profile, environment and solution default to the map config (webresource-env-solution-map.json:
+Profile, environment and solution default to the map config (solution-deploy-map.json:
 srcProfile / activeEnvironment / activeSolution); pass the matching param to override.
 
 One-time setup:

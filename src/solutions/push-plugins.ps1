@@ -3,7 +3,7 @@
 Builds mapped plugin assemblies and pushes them into the dev environment via pac plugin push.
 
 .DESCRIPTION
-For each plugin listed in webresource-env-solution-map.json under the solution's "plugins" block:
+For each plugin listed in solution-deploy-map.json under the solution's "plugins" block:
   1. Resolve the plugin assembly id from the committed unpacked solution tree
      (PluginAssemblies\<AssemblyName>-<PluginAssemblyId>)
   2. pac auth select -> dev profile; guard that the profile's org matches the map url
@@ -14,7 +14,7 @@ Updates the assembly binary only. Brand-new plugin types/steps still need regist
 in dev via the Plugin Registration Tool first. NuGet packages must already be restored
 (build the solution once in Visual Studio).
 
-Profile, environment and solution default to the map config (webresource-env-solution-map.json:
+Profile, environment and solution default to the map config (solution-deploy-map.json:
 srcProfile / activeEnvironment / activeSolution); pass the matching param to override.
 
 One-time setup:
@@ -62,9 +62,12 @@ foreach ($p in $plugins) {
     $csproj = Join-Path $repoRoot $p.Value
     if (-not (Test-Path $csproj)) { $errors += "csproj missing: $($p.Value)  (for $name)"; continue }
 
-    $folders = @(Get-ChildItem $pluginAsmRoot -Directory -Filter "$name-*" -ErrorAction SilentlyContinue)
-    if ($folders.Count -ne 1) { $errors += "Expected exactly one PluginAssemblies folder '$name-*', found $($folders.Count)."; continue }
-    $pluginId = $folders[0].Name -replace "^$([Regex]::Escape($name))-", ''
+    # SolutionPackager strips dots from PluginAssemblies folder names, so match the folder on
+    # the dot-stripped assembly name; $name (dotted) still matches the built DLL (bin\...\$name.dll).
+    $folderKey = $name -replace '\.', ''
+    $folders = @(Get-ChildItem $pluginAsmRoot -Directory -Filter "$folderKey-*" -ErrorAction SilentlyContinue)
+    if ($folders.Count -ne 1) { $errors += "Expected exactly one PluginAssemblies folder '$folderKey-*', found $($folders.Count)."; continue }
+    $pluginId = $folders[0].Name -replace "^$([Regex]::Escape($folderKey))-", ''
 
     $jobs += [pscustomobject]@{ Name = $name; Csproj = $csproj; PluginId = $pluginId }
 }
