@@ -90,25 +90,30 @@ To point the whole toolkit at a different solution, environment, or profile, edi
 | `import-solution.ps1` | Import a managed zip into staging (async, plugins activated). |
 | `deploy-solution.ps1` | Chain: optional asset push → export → import. |
 | `audit.ps1` | Unpack a solution zip into the version-tracked source tree, optionally stage + commit. |
-| `_deploy-common.ps1` | Shared helpers dot-sourced by the others: `Get-DeployConfig` (reads the map config) and `Assert-EnvGuard`. Not run directly. |
+| `_deploy-common.ps1` | Shared helpers dot-sourced by the others: `Get-DeployConfig` (reads the map config), `Assert-EnvGuard`, and the plugin-id cache helpers. Not run directly. |
+| `plugin-ids.json` | Generated, env-keyed cache of resolved plugin assembly ids (repo root). Written by `push-plugins.ps1` on a cache miss; committed so the team skips re-fetching. |
 
 Every script's identifier params (`-AuthProfile`, `-SolutionName`, `-Environment`, `-SrcProfile`, `-TargetProfile`) default from the map config and are shown as **map config** in the tables below; pass the param to override for one run.
 
 ### push-plugins.ps1
 
 ```powershell
-.\push-plugins.ps1                       # build mapped plugins (Debug) and push to dev
+.\push-plugins.ps1                       # build all mapped plugins (Debug) and push to dev
 .\push-plugins.ps1 -Configuration Release
+.\push-plugins.ps1 -RefreshIds           # ignore the id cache and re-fetch every assembly id
 ```
 
-For each mapped plugin: resolves its assembly id from the committed `PluginAssemblies\<name>-<guid>` folder name, verifies the `.csproj`, then (after the env guard) MSBuilds it and runs `pac plugin push --type Assembly --pluginId <guid> --pluginFile <dll>`.
+Pushes **every** plugin in the active solution's `plugins` block. For each: verifies the `.csproj`, then (after the env guard) resolves its assembly id, MSBuilds it, and runs `pac plugin push --type Assembly --pluginId <guid> --pluginFile <dll>`.
 
-Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must be registered in dev with the Plugin Registration Tool first — this script does not create registrations.
+**Assembly ids** come from the `plugin-ids.json` cache (repo root, env-keyed, committed). On a cache miss the id is resolved live via `pac org fetch` against the `pluginassembly` entity and written back — so only new plugins trigger a fetch. `-RefreshIds` re-fetches all (use after an assembly is deleted+recreated). Because the id is org-global, one run pushes plugins regardless of which solution they belong to.
+
+Updates the **assembly binary only**, and the assembly **must already be registered** in the target org (push updates an existing assembly). Unregistered assemblies are reported and abort the run — register them via the Plugin Registration Tool or import their solution first.
 
 | Param | Default | Notes |
 |-------|---------|-------|
 | `-AuthProfile` | map config (`srcProfile`) | pac auth profile. |
 | `-Configuration` | `Debug` | `Debug` or `Release`. |
+| `-RefreshIds` | (off) | Ignore the cache and re-fetch every assembly id. |
 | `-SolutionName` | map config (`activeSolution`) | Which map solution's `plugins` block to read. |
 | `-Environment` | map config (`activeEnvironment`) | Which map environment. |
 | `-MapPath` | `..\..\solution-deploy-map.json` | Mapping file. |

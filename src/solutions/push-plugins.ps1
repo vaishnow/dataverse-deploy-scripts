@@ -4,15 +4,17 @@ Builds mapped plugin assemblies and pushes them into the dev environment via pac
 
 .DESCRIPTION
 For each plugin listed in solution-deploy-map.json under the solution's "plugins" block:
-  1. Resolve the plugin assembly id from the committed unpacked solution tree
-     (PluginAssemblies\<AssemblyName>-<PluginAssemblyId>)
+  1. Verify the csproj exists, then locate MSBuild
   2. pac auth select -> dev profile; guard that the profile's org matches the map url
-  3. MSBuild the csproj (net462 classic project)
-  4. pac plugin push --type Assembly -> upload the rebuilt DLL to the existing assembly
+  3. Resolve each assembly id from the plugin-ids.json cache; live pac org fetch only on a miss
+     (id is org-global). -RefreshIds forces a re-fetch of all.
+  4. MSBuild the csproj (net462 classic project)
+  5. pac plugin push --type Assembly -> upload the rebuilt DLL to the existing assembly
 
-Updates the assembly binary only. Brand-new plugin types/steps still need registering
-in dev via the Plugin Registration Tool first. NuGet packages must already be restored
-(build the solution once in Visual Studio).
+Updates the assembly binary only. The assembly must already be registered in the target org
+(push updates an existing assembly); brand-new plugin types/steps still need registering via
+the Plugin Registration Tool first. NuGet packages must already be restored (build the
+solution once in Visual Studio).
 
 Profile, environment and solution default to the map config (solution-deploy-map.json:
 srcProfile / activeEnvironment / activeSolution); pass the matching param to override.
@@ -23,13 +25,15 @@ One-time setup:
 .EXAMPLE
 .\push-plugins.ps1
 .\push-plugins.ps1 -Configuration Release
+.\push-plugins.ps1 -RefreshIds          # ignore the cache and re-fetch every assembly id
 #>
 param(
     [string]$AuthProfile,
     [string]$Environment,
     [string]$SolutionName,
     [string]$MapPath,
-    [ValidateSet("Debug", "Release")][string]$Configuration = "Debug"
+    [ValidateSet("Debug", "Release")][string]$Configuration = "Debug",
+    [switch]$RefreshIds
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,37 +51,41 @@ $solution = $cfg.SolutionNode
 if (-not $solution -or -not $solution.plugins) { throw "Solution '$SolutionName' has no plugins in $($cfg.MapPath)." }
 $plugins = $solution.plugins.PSObject.Properties
 
-# 1. Locate MSBuild.
+# 1. Verify every csproj exists (offline fail-fast), then locate MSBuild.
+$missingCsproj = @()
+foreach ($p in $plugins) {
+    if (-not (Test-Path (Join-Path $repoRoot $p.Value))) { $missingCsproj += "$($p.Value)  (for $($p.Name))" }
+}
+if ($missingCsproj.Count -gt 0) { throw "csproj missing:`n  $($missingCsproj -join "`n  ")" }
+
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 if (-not (Test-Path $vswhere)) { throw "vswhere not found: $vswhere (install Visual Studio or Build Tools)." }
 $msbuild = & $vswhere -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" | Select-Object -First 1
 if (-not $msbuild) { throw "MSBuild not found via vswhere." }
 
-# 2. Verify csproj + resolve plugin id per assembly before building anything.
-$pluginAsmRoot = Join-Path $SolutionName "PluginAssemblies"
-$jobs = @()
-$errors = @()
-foreach ($p in $plugins) {
-    $name = $p.Name
-    $csproj = Join-Path $repoRoot $p.Value
-    if (-not (Test-Path $csproj)) { $errors += "csproj missing: $($p.Value)  (for $name)"; continue }
-
-    # SolutionPackager strips dots from PluginAssemblies folder names, so match the folder on
-    # the dot-stripped assembly name; $name (dotted) still matches the built DLL (bin\...\$name.dll).
-    $folderKey = $name -replace '\.', ''
-    $folders = @(Get-ChildItem $pluginAsmRoot -Directory -Filter "$folderKey-*" -ErrorAction SilentlyContinue)
-    if ($folders.Count -ne 1) { $errors += "Expected exactly one PluginAssemblies folder '$folderKey-*', found $($folders.Count)."; continue }
-    $pluginId = $folders[0].Name -replace "^$([Regex]::Escape($folderKey))-", ''
-
-    $jobs += [pscustomobject]@{ Name = $name; Csproj = $csproj; PluginId = $pluginId }
-}
-if ($errors.Count -gt 0) { throw "Cannot proceed:`n  $($errors -join "`n  ")" }
-
-# 3. Auth + env guard.
+# 2. Auth + env guard (id resolution below needs the env).
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
 Assert-EnvGuard $cfg.Url
+
+# 3. Resolve assembly ids cache-first; live-fetch only on a miss, then persist the cache.
+$cachePath = Join-Path $repoRoot 'plugin-ids.json'
+$cache = if ($RefreshIds) { @{} } else { Get-PluginIdCache -Path $cachePath -Environment $Environment }
+$jobs = @()
+$missing = @()
+$dirty = $false
+foreach ($p in $plugins) {
+    $id = $cache[$p.Name]
+    if (-not $id) {
+        $id = Get-PluginAssemblyId $p.Name
+        if ($id) { $cache[$p.Name] = $id; $dirty = $true }
+    }
+    if (-not $id) { $missing += $p.Name; continue }
+    $jobs += [pscustomobject]@{ Name = $p.Name; Csproj = (Join-Path $repoRoot $p.Value); PluginId = $id }
+}
+if ($dirty) { Save-PluginIdCache -Path $cachePath -Environment $Environment -Ids $cache }
+if ($missing.Count -gt 0) { throw "Not registered in '$Environment' (register via PRT / import their solution first):`n  $($missing -join "`n  ")" }
 
 # 4. Build + push each assembly.
 foreach ($j in $jobs) {

@@ -57,3 +57,42 @@ function Assert-EnvGuard
         throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
     }
 }
+
+function Get-PluginAssemblyId
+{
+    # Live-resolve a plugin assembly's id via a single filtered FetchXML query. Returns $null when
+    # the assembly isn't registered in the active org. Called only on a plugin-id cache miss.
+    param([Parameter(Mandatory)][string]$Name)
+
+    $xml = "<fetch no-lock='true'><entity name='pluginassembly'><attribute name='pluginassemblyid' /><filter><condition attribute='name' operator='eq' value='$Name' /></filter></entity></fetch>"
+    $out = pac org fetch --xml $xml 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "pac org fetch failed for pluginassembly '$Name'.`n$out" }
+    $m = [Regex]::Match($out, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+    if ($m.Success) { return $m.Value } else { return $null }
+}
+
+function Get-PluginIdCache
+{
+    # Returns a hashtable (assembly name -> id) for $Environment, empty when the file/section is absent.
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Environment)
+
+    $cache = @{}
+    if (Test-Path $Path)
+    {
+        $json = Get-Content $Path -Raw | ConvertFrom-Json
+        if ($json.$Environment) { $json.$Environment.PSObject.Properties | ForEach-Object { $cache[$_.Name] = $_.Value } }
+    }
+    return $cache
+}
+
+function Save-PluginIdCache
+{
+    # Merge $Ids into the $Environment section (other envs preserved) and write back pretty JSON.
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Environment, [Parameter(Mandatory)][hashtable]$Ids)
+
+    $root = if (Test-Path $Path) { Get-Content $Path -Raw | ConvertFrom-Json } else { [pscustomobject]@{} }
+    $section = [ordered]@{}
+    foreach ($k in ($Ids.Keys | Sort-Object)) { $section[$k] = $Ids[$k] }
+    $root | Add-Member -NotePropertyName $Environment -NotePropertyValue ([pscustomobject]$section) -Force
+    $root | ConvertTo-Json -Depth 6 | Set-Content $Path
+}
