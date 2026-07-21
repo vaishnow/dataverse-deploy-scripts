@@ -1,4 +1,8 @@
 {
+  "activeEnvironment": "<DevEnvironmentName>",
+  "activeSolution": "<SolutionName>",
+  "srcProfile": "dev",
+  "targetProfile": "stg",
   "environments": {
     "<DevEnvironmentName>": {
       "url": "<dev-env-url>",

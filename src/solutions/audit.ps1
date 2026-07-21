@@ -10,9 +10,12 @@ PowerShell port of the original batch script, fixing its known problems:
 
 Steps:
   1. pac solution unpack -> temp folder, exit code checked
-  2. Swap temp folder into <SolutionName>\
+  2. Swap temp folder into <SolutionName>\ (the unpacked source tree)
   3. Write output.log (pac output minus the version/timestamp banner lines, to keep git diffs quiet)
   4. -Stage: git add output.log + tree; -Commit: git commit -m "solution: <zip name>"
+
+The unpacked folder name defaults to the map config (activeSolution); pass -SolutionName
+to override.
 
 .EXAMPLE
 .\audit.ps1 -ZipPath exports\<SolutionName>_1_0_0_48_managed.zip -Stage -Commit
@@ -20,6 +23,7 @@ Steps:
 #>
 param(
     [Parameter(Mandatory)][string]$ZipPath,
+    [string]$SolutionName,
     [switch]$Stage,
     [switch]$Commit,
     [switch]$sc    # shorthand for -Stage -Commit
@@ -29,10 +33,12 @@ if ($sc) { $Stage = $true; $Commit = $true }
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
 
 if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }
 
-$folder = "<SolutionName>"
+if (-not $SolutionName) { $SolutionName = (Get-DeployConfig).SolutionName }
+$folder = $SolutionName
 $temp = "$folder.unpacking"
 if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
 

@@ -14,33 +14,37 @@ Updates the assembly binary only. Brand-new plugin types/steps still need regist
 in dev via the Plugin Registration Tool first. NuGet packages must already be restored
 (build the solution once in Visual Studio).
 
+Profile, environment and solution default to the map config (webresource-env-solution-map.json:
+srcProfile / activeEnvironment / activeSolution); pass the matching param to override.
+
 One-time setup:
-  pac auth create --name dev --url <dev-env-url>
+  pac auth create --name <srcProfile> --url <dev-env-url>
 
 .EXAMPLE
 .\push-plugins.ps1
 .\push-plugins.ps1 -Configuration Release
 #>
 param(
-    [string]$AuthProfile = "dev",
-    [string]$Environment = "<DevEnvironmentName>",
-    [string]$SolutionName = "<SolutionName>",
-    [string]$MapPath = "..\..\webresource-env-solution-map.json",
+    [string]$AuthProfile,
+    [string]$Environment,
+    [string]$SolutionName,
+    [string]$MapPath,
     [ValidateSet("Debug", "Release")][string]$Configuration = "Debug"
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
 
-if (-not (Test-Path $MapPath)) { throw "Mapping file not found: $MapPath" }
-$mapFull = (Resolve-Path $MapPath).Path
-$repoRoot = Split-Path $mapFull
-$map = Get-Content $mapFull -Raw | ConvertFrom-Json
+$cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
+if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
+$Environment = $cfg.Environment
+$SolutionName = $cfg.SolutionName
+$repoRoot = $cfg.RepoRoot
 
-$env = $map.environments.$Environment
-if (-not $env) { throw "Environment '$Environment' not found in $MapPath." }
-$solution = $env.solutions.$SolutionName
-if (-not $solution -or -not $solution.plugins) { throw "Solution '$SolutionName' has no plugins in $MapPath." }
+if (-not $cfg.EnvNode) { throw "Environment '$Environment' not found in $($cfg.MapPath)." }
+$solution = $cfg.SolutionNode
+if (-not $solution -or -not $solution.plugins) { throw "Solution '$SolutionName' has no plugins in $($cfg.MapPath)." }
 $plugins = $solution.plugins.PSObject.Properties
 
 # 1. Locate MSBuild.
@@ -70,12 +74,7 @@ if ($errors.Count -gt 0) { throw "Cannot proceed:`n  $($errors -join "`n  ")" }
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
-$expectedHost = ([Uri]$env.url).Host
-$who = pac org who | Out-String
-if ($LASTEXITCODE -ne 0) { throw "pac org who failed." }
-if ($who -notmatch [Regex]::Escape($expectedHost)) {
-    throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
-}
+Assert-EnvGuard $cfg.Url
 
 # 4. Build + push each assembly.
 foreach ($j in $jobs) {

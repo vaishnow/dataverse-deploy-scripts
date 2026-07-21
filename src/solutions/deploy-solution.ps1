@@ -18,9 +18,9 @@ so a failed export or audit never reaches the import.
 .\deploy-solution.ps1 -PushAssets    # build+push plugins and web resources into dev before exporting
 #>
 param(
-    [string]$DevProfile = "dev",
-    [string]$StagingProfile = "stg",
-    [string]$SolutionName = "<SolutionName>",
+    [string]$SrcProfile,
+    [string]$TargetProfile,
+    [string]$SolutionName,
     [switch]$SkipAudit,
     [switch]$Force,
     [switch]$PushAssets,
@@ -29,18 +29,24 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+
+$cfg = Get-DeployConfig -SolutionName $SolutionName
+if (-not $SrcProfile) { $SrcProfile = $cfg.SrcProfile }
+if (-not $TargetProfile) { $TargetProfile = $cfg.TargetProfile }
+$SolutionName = $cfg.SolutionName
 
 if ($PushAssets) {
-    Write-Host "=== Step 0a: Build + push plugins into '$DevProfile' ==="
-    .\push-plugins.ps1 -AuthProfile $DevProfile -Configuration $Configuration
-    Write-Host "=== Step 0b: Push web resources into '$DevProfile' ==="
-    .\push-webresources.ps1 -AuthProfile $DevProfile -Publish
+    Write-Host "=== Step 0a: Build + push plugins into '$SrcProfile' ==="
+    .\push-plugins.ps1 -AuthProfile $SrcProfile -Configuration $Configuration
+    Write-Host "=== Step 0b: Push web resources into '$SrcProfile' ==="
+    .\push-webresources.ps1 -AuthProfile $SrcProfile -Publish
 }
 
-Write-Host "=== Step 1/2: Export from '$DevProfile' ==="
-.\export-solution.ps1 -AuthProfile $DevProfile -SolutionName $SolutionName -SkipAudit:$SkipAudit
+Write-Host "=== Step 1/2: Export from '$SrcProfile' ==="
+.\export-solution.ps1 -AuthProfile $SrcProfile -SolutionName $SolutionName -SkipAudit:$SkipAudit
 
-Write-Host "=== Step 2/2: Import into '$StagingProfile' ==="
-.\import-solution.ps1 -AuthProfile $StagingProfile -Force:$Force
+Write-Host "=== Step 2/2: Import into '$TargetProfile' ==="
+.\import-solution.ps1 -AuthProfile $TargetProfile -Force:$Force
 
 Write-Host "Deployment completed."

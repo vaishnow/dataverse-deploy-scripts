@@ -36,10 +36,14 @@ pac auth create --name stg --url <staging-env-url>
 
 ## The mapping file
 
-`webresource-env-solution-map.json` (repo root) drives both push scripts. One environment, one solution, two asset lists:
+`webresource-env-solution-map.json` (repo root) is the single source of truth for every script — both the **switchable config** (which environment, solution, and auth profiles the toolkit targets) and the **asset lists** (which web resources and plugins are pushable):
 
 ```json
 {
+  "activeEnvironment": "<DevEnvironmentName>",
+  "activeSolution": "<SolutionName>",
+  "srcProfile": "dev",
+  "targetProfile": "stg",
   "environments": {
     "<DevEnvironmentName>": {
       "url": "<dev-env-url>",
@@ -58,11 +62,23 @@ pac auth create --name stg --url <staging-env-url>
 }
 ```
 
+Top-level config keys (every script reads its defaults from these; params override per-run):
+
+- **`activeEnvironment`** — must match a key under `environments`.
+- **`activeSolution`** — the solution all scripts export/import/push by default.
+- **`srcProfile`** / **`targetProfile`** — the `pac auth` profile names for source (dev) and target (staging).
+
+Asset keys:
+
 - **`url`** — used by the env guard: each push verifies the active `pac` org's host matches this before doing anything.
 - **`webresources`** — key is the Dynamics logical name (e.g. `md_/Leasing/Scripts/Foo.js`, extension optional), value is the local source file. Add a line per web resource you want pushable.
 - **`plugins`** — key is the assembly name (must match both the built DLL name and the unpacked `PluginAssemblies\<name>-<guid>` folder), value is the `.csproj`. Add a line per plugin.
 
 Only mapped assets are pushed. To push something new, add it here first.
+
+### Switching target
+
+To point the whole toolkit at a different solution, environment, or profile, edit the top-level config keys **here only** — no script changes. To switch solution, set `activeSolution` (and ensure a matching block exists under `environments.<env>.solutions`). To switch environment or profiles, set `activeEnvironment` / `srcProfile` / `targetProfile`. The shared loader `_deploy-common.ps1` (`Get-DeployConfig`) feeds these into every script.
 
 ## Scripts
 
@@ -74,6 +90,9 @@ Only mapped assets are pushed. To push something new, add it here first.
 | `import-solution.ps1` | Import a managed zip into staging (async, plugins activated). |
 | `deploy-solution.ps1` | Chain: optional asset push → export → import. |
 | `audit.ps1` | Unpack a solution zip into the version-tracked source tree, optionally stage + commit. |
+| `_deploy-common.ps1` | Shared helpers dot-sourced by the others: `Get-DeployConfig` (reads the map config) and `Assert-EnvGuard`. Not run directly. |
+
+Every script's identifier params (`-AuthProfile`, `-SolutionName`, `-Environment`, `-SrcProfile`, `-TargetProfile`) default from the map config and are shown as **map config** in the tables below; pass the param to override for one run.
 
 ### push-plugins.ps1
 
@@ -88,10 +107,10 @@ Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must b
 
 | Param | Default | Notes |
 |-------|---------|-------|
-| `-AuthProfile` | `dev` | pac auth profile. |
+| `-AuthProfile` | map config (`srcProfile`) | pac auth profile. |
 | `-Configuration` | `Debug` | `Debug` or `Release`. |
-| `-SolutionName` | `<SolutionName>` | Which map solution's `plugins` block to read. |
-| `-Environment` | `<DevEnvironmentName>` | Which map environment. |
+| `-SolutionName` | map config (`activeSolution`) | Which map solution's `plugins` block to read. |
+| `-Environment` | map config (`activeEnvironment`) | Which map environment. |
 | `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
 
 ### push-webresources.ps1
@@ -105,10 +124,10 @@ Updates the **assembly binary only**. Brand-new plugin *types* or *steps* must b
 
 | Param | Default | Notes |
 |-------|---------|-------|
-| `-AuthProfile` | `dev` | pac auth profile. |
+| `-AuthProfile` | map config (`srcProfile`) | pac auth profile. |
 | `-Publish` | (off) | Publish customizations on import. |
-| `-SolutionName` | `<SolutionName>` | Which map solution's `webresources` block. |
-| `-Environment` | `<DevEnvironmentName>` | Which map environment. |
+| `-SolutionName` | map config (`activeSolution`) | Which map solution's `webresources` block. |
+| `-Environment` | map config (`activeEnvironment`) | Which map environment. |
 | `-MapPath` | `..\..\webresource-env-solution-map.json` | Mapping file. |
 
 ### export-solution.ps1
@@ -144,9 +163,9 @@ With `-PushAssets`, runs Step 0a (plugins) and Step 0b (web resources, forced `-
 
 | Param | Default | Notes |
 |-------|---------|-------|
-| `-DevProfile` | `dev` | Source (export) profile. |
-| `-StagingProfile` | `stg` | Target (import) profile. |
-| `-SolutionName` | `<SolutionName>` | Solution to export. |
+| `-SrcProfile` | map config (`srcProfile`) | Source (export) profile. |
+| `-TargetProfile` | map config (`targetProfile`) | Target (import) profile. |
+| `-SolutionName` | map config (`activeSolution`) | Solution to export. |
 | `-PushAssets` | (off) | Run the plugin + web-resource push first. |
 | `-Configuration` | `Debug` | Plugin build config when `-PushAssets`. |
 | `-SkipAudit` | (off) | Skip the source-tree commit. |

@@ -8,8 +8,11 @@ CI/CD building block (pipeline YAML comes later). Steps:
   2. Show the target environment + zip, confirm (skip with -Force, for pipelines)
   3. pac solution import (managed, async, plugins activated)
 
+Profile defaults to the map config (webresource-env-solution-map.json: targetProfile);
+pass -AuthProfile to override.
+
 One-time setup:
-  pac auth create --name stg --url <staging-env-url>
+  pac auth create --name <targetProfile> --url <staging-env-url>
 
 .EXAMPLE
 .\import-solution.ps1                          # imports the newest zip in exports\
@@ -17,13 +20,16 @@ One-time setup:
 .\import-solution.ps1 -Force                   # no confirmation prompt (CI)
 #>
 param(
-    [string]$AuthProfile = "stg",
+    [string]$AuthProfile,
     [string]$ZipPath,
     [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+
+if (-not $AuthProfile) { $AuthProfile = (Get-DeployConfig).TargetProfile }
 
 if (-not $ZipPath) {
     $latest = Get-ChildItem "exports\*_managed.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1

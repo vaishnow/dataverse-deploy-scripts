@@ -9,21 +9,29 @@ CI/CD building block (pipeline YAML comes later). Steps:
   3. pac solution export (managed) -> exports\<Name>_<version>_managed.zip
   4. audit.ps1 <zip> -Stage -Commit  -> unpack + stage + commit the source tree
 
+Profile and solution default to the map config (webresource-env-solution-map.json:
+srcProfile / activeSolution); pass -AuthProfile / -SolutionName to override.
+
 One-time setup:
-  pac auth create --name dev --url <dev-env-url>
+  pac auth create --name <srcProfile> --url <dev-env-url>
 
 .EXAMPLE
 .\export-solution.ps1
-.\export-solution.ps1 -AuthProfile dev -SolutionName <SolutionName> -SkipAudit
+.\export-solution.ps1 -SolutionName SomeOtherSolution -SkipAudit
 #>
 param(
-    [string]$AuthProfile = "dev",
-    [string]$SolutionName = "<SolutionName>",
+    [string]$AuthProfile,
+    [string]$SolutionName,
     [switch]$SkipAudit
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+
+$cfg = Get-DeployConfig -SolutionName $SolutionName
+if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
+$SolutionName = $cfg.SolutionName
 
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
@@ -43,5 +51,5 @@ if (-not (Test-Path $zipPath)) { throw "Export reported success but zip not foun
 Write-Host "Exported: $zipPath"
 
 if (-not $SkipAudit) {
-    .\audit.ps1 -ZipPath $zipPath -Stage -Commit
+    .\audit.ps1 -ZipPath $zipPath -SolutionName $SolutionName -Stage -Commit
 }

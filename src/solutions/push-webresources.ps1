@@ -15,33 +15,37 @@ pac CLI has no web-resource write command, so this round-trips the containing so
 Runs against dev only (the source env, recoverable). On failure the work folder under
 exports\ is left in place for inspection.
 
+Profile, environment and solution default to the map config (webresource-env-solution-map.json:
+srcProfile / activeEnvironment / activeSolution); pass the matching param to override.
+
 One-time setup:
-  pac auth create --name dev --url <dev-env-url>
+  pac auth create --name <srcProfile> --url <dev-env-url>
 
 .EXAMPLE
 .\push-webresources.ps1
 .\push-webresources.ps1 -Publish
 #>
 param(
-    [string]$AuthProfile = "dev",
-    [string]$Environment = "<DevEnvironmentName>",
-    [string]$SolutionName = "<SolutionName>",
-    [string]$MapPath = "..\..\webresource-env-solution-map.json",
+    [string]$AuthProfile,
+    [string]$Environment,
+    [string]$SolutionName,
+    [string]$MapPath,
     [switch]$Publish
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot '_deploy-common.ps1')
 
-if (-not (Test-Path $MapPath)) { throw "Mapping file not found: $MapPath" }
-$mapFull = (Resolve-Path $MapPath).Path
-$repoRoot = Split-Path $mapFull
-$map = Get-Content $mapFull -Raw | ConvertFrom-Json
+$cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
+if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
+$Environment = $cfg.Environment
+$SolutionName = $cfg.SolutionName
+$repoRoot = $cfg.RepoRoot
 
-$env = $map.environments.$Environment
-if (-not $env) { throw "Environment '$Environment' not found in $MapPath." }
-$solution = $env.solutions.$SolutionName
-if (-not $solution -or -not $solution.webresources) { throw "Solution '$SolutionName' has no webresources in $MapPath." }
+if (-not $cfg.EnvNode) { throw "Environment '$Environment' not found in $($cfg.MapPath)." }
+$solution = $cfg.SolutionNode
+if (-not $solution -or -not $solution.webresources) { throw "Solution '$SolutionName' has no webresources in $($cfg.MapPath)." }
 $webresources = $solution.webresources.PSObject.Properties
 
 # 1. Verify every local source file exists before any pac call.
@@ -56,12 +60,7 @@ if ($missingLocal.Count -gt 0) { throw "Local source file(s) missing:`n  $($miss
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
-$expectedHost = ([Uri]$env.url).Host
-$who = pac org who | Out-String
-if ($LASTEXITCODE -ne 0) { throw "pac org who failed." }
-if ($who -notmatch [Regex]::Escape($expectedHost)) {
-    throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
-}
+Assert-EnvGuard $cfg.Url
 
 # 3. Work folder (under gitignored exports\).
 $work = "exports\push-webresources"
