@@ -87,11 +87,16 @@ foreach ($p in $plugins) {
 if ($dirty) { Save-PluginIdCache -Path $cachePath -Environment $Environment -Ids $cache }
 if ($missing.Count -gt 0) { throw "Not registered in '$Environment' (register via PRT / import their solution first):`n  $($missing -join "`n  ")" }
 
-# 4. Build + push each assembly.
+# 4. Build + push each assembly. MSBuild output goes to a log (gitignored) to keep the console clean.
+$buildLog = "exports\push-plugins-build.log"
+if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
+Remove-Item $buildLog -ErrorAction SilentlyContinue
+
 foreach ($j in $jobs) {
     Write-Host "Building $($j.Name) ($Configuration)..."
-    & $msbuild $j.Csproj /p:Configuration=$Configuration /v:minimal /nologo
-    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $($j.Name)." }
+    "===== $($j.Name) ($Configuration) =====" | Add-Content $buildLog
+    & $msbuild $j.Csproj /p:Configuration=$Configuration /v:minimal /nologo *>> $buildLog
+    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $($j.Name). See $buildLog" }
 
     $dll = Join-Path (Split-Path $j.Csproj) "bin\$Configuration\$($j.Name).dll"
     if (-not (Test-Path $dll)) { throw "Build succeeded but DLL not found: $dll" }
