@@ -104,8 +104,11 @@ pac solution pack -z $pushZip -f $unpacked -p Unmanaged
 if ($LASTEXITCODE -ne 0) { throw "pac solution pack failed." }
 
 $wait = $cfg.Settings.ImportMaxAsyncWaitMin
-if ($Publish) { pac solution import --path $pushZip --async --max-async-wait-time $wait --publish-changes }
-else { pac solution import --path $pushZip --async --max-async-wait-time $wait }
+# --activate-plugins is always passed here (not a setting): this round-trip re-imports the whole
+# solution (incl. plugin SDK steps), and importing without it deactivates those steps in dev.
+# Keeping steps active is a correctness requirement of the WR push, not a deployment policy.
+if ($Publish) { pac solution import --path $pushZip --async --max-async-wait-time $wait --activate-plugins --publish-changes }
+else { pac solution import --path $pushZip --async --max-async-wait-time $wait --activate-plugins }
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 
 Remove-Item $work -Recurse -Force
