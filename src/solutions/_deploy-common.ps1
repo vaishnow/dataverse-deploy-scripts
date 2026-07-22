@@ -40,6 +40,7 @@ function Get-DeployConfig
         SolutionNode   = $solNode
         SrcProfile     = $map.srcProfile
         TargetProfile  = $map.targetProfile
+        TargetInstance = $map.targetInstance
         Settings       = (Resolve-DeploySettings $map.settings)
     }
 }
@@ -89,6 +90,22 @@ function Assert-EnvGuard
     {
         throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
     }
+}
+
+function Assert-TargetInstance
+{
+    # Fail if the connected org's friendly/instance name doesn't contain the expected name.
+    # Returns the "pac org who" output so the caller can also display it. When $ExpectedInstance
+    # is empty the check is skipped (guard opt-in), preserving the prior display-only behavior.
+    param([string]$ExpectedInstance)
+
+    $who = pac org who | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "pac org who failed." }
+    if ($ExpectedInstance -and ($who -notmatch [Regex]::Escape($ExpectedInstance)))
+    {
+        throw "Target guard: connected org does not match expected instance '$ExpectedInstance'. Aborting to avoid importing into the wrong environment.`n$who"
+    }
+    return $who
 }
 
 function Get-PluginAssemblyId

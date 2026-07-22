@@ -45,7 +45,7 @@ pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <staging-env-url>" }
 
 Write-Host "Target profile : $AuthProfile"
-pac org who
+Write-Host (Assert-TargetInstance $cfg.TargetInstance)
 Write-Host "Solution zip   : $ZipPath"
 
 if (-not $Force -and $s.ImportRequireConfirm) {

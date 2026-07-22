@@ -2,7 +2,8 @@
   "activeEnvironment": "<DevEnvironmentName>",
   "activeSolution": "<SolutionName>",
   "srcProfile": "<srcProfile>",
-  "targetProfile": "stg",
+  "targetProfile": "<targetProfile>",
+  "targetInstance": "<StagingInstanceName>",
   "settings": {
     "solutionExport": {
       "type": "Managed",

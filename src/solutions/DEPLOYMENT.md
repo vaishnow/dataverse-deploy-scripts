@@ -44,6 +44,7 @@ pac auth create --name stg --url <staging-env-url>
   "activeSolution": "<SolutionName>",
   "srcProfile": "dev",
   "targetProfile": "stg",
+  "targetInstance": "<StagingInstanceName>",
   "environments": {
     "<DevEnvironmentName>": {
       "url": "<dev-env-url>",
@@ -67,6 +68,7 @@ Top-level config keys (every script reads its defaults from these; params overri
 - **`activeEnvironment`** — must match a key under `environments`.
 - **`activeSolution`** — the solution all scripts export/import/push by default.
 - **`srcProfile`** / **`targetProfile`** — the `pac auth` profile names for source (dev) and target (staging).
+- **`targetInstance`** — expected friendly/instance name of the import target. Before importing, `import-solution.ps1` runs `pac org who` and fails if the connected org's name does not contain this string (guards against importing into the wrong environment). Get the exact value with `pac auth select --name <targetProfile>; pac org who`. Optional: leave empty/omit to skip the check.
 
 Asset keys:
 
