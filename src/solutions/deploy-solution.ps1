@@ -22,6 +22,7 @@ param(
     [string]$TargetProfile,
     [string]$SolutionName,
     [string]$Version,
+    [ValidateSet("update", "upgrade", "holding")][string]$Mode,
     [switch]$SkipAudit,
     [switch]$Force,
     [switch]$PushAssets,
@@ -36,6 +37,7 @@ $cfg = Get-DeployConfig -SolutionName $SolutionName
 if (-not $SrcProfile) { $SrcProfile = $cfg.SrcProfile }
 if (-not $TargetProfile) { $TargetProfile = $cfg.TargetProfile }
 if (-not $Configuration) { $Configuration = $cfg.Settings.PluginConfiguration }
+if (-not $Mode) { $Mode = $cfg.Settings.ImportMode }
 $SolutionName = $cfg.SolutionName
 
 if ($PushAssets) {
@@ -49,6 +51,6 @@ Write-Host "=== Step 1/2: Export from '$SrcProfile' ==="
 .\export-solution.ps1 -AuthProfile $SrcProfile -SolutionName $SolutionName -Version $Version -SkipAudit:$SkipAudit
 
 Write-Host "=== Step 2/2: Import into '$TargetProfile' ==="
-.\import-solution.ps1 -AuthProfile $TargetProfile -Force:$Force
+.\import-solution.ps1 -AuthProfile $TargetProfile -Mode $Mode -Force:$Force
 
 Write-Host "Deployment completed."

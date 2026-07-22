@@ -12,10 +12,10 @@
       "publishBeforeExport": true
     },
     "import": {
-      "mode": "update",
+      "mode": "upgrade",
       "maxAsyncWaitMinutes": 60,
       "activatePlugins": true,
-      "publishChanges": true,
+      "publishChanges": false,
       "skipLowerVersion": false,
       "forceOverwrite": false,
       "requireConfirm": true

@@ -90,7 +90,7 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
 "settings": {
   "solutionExport": { "type": "Managed", "autoCommit": true, "versionBump": "revision", "publishBeforeExport": true },
   "import": {
-    "mode": "update",
+    "mode": "upgrade",
     "maxAsyncWaitMinutes": 60,
     "activatePlugins": true,
     "publishChanges": false,
@@ -108,7 +108,7 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
 | `solutionExport.autoCommit` | `true` | Whether `export-solution` runs the audit stage+commit. `false` = refresh the unpacked tree only, no git. |
 | `solutionExport.versionBump` | `revision` | Bump the online solution version before export via `pac solution online-version`. `none` = no bump; `revision`/`build`/`minor`/`major` bump that segment (`major.minor.build.revision`) and zero the lower ones. `export-solution -Version a.b.c.d` overrides this with an explicit version for that run. |
 | `solutionExport.publishBeforeExport` | `true` | Run `pac solution publish` (publish all customizations) in dev before exporting, so unpublished form/script changes are captured. `false` = skip. |
-| `import.mode` | `update` | `update` (plain), `upgrade` (`--stage-and-upgrade`), or `holding` (`--import-as-holding`). |
+| `import.mode` | `upgrade` | `upgrade` (`--stage-and-upgrade`, **deletes components removed since the last version** - the correct default for keeping the target in sync), `update` (plain, additive - never deletes removed components), or `holding` (`--import-as-holding`). Override per run with `import-solution -Mode <m>` / `deploy-solution -Mode <m>`. **First-time import into a target with no existing managed solution must use `-Mode update`** (upgrade stages as holding, which needs a prior version). |
 | `import.maxAsyncWaitMinutes` | `60` | `--max-async-wait-time` for the staging import and the webresource round-trip import. |
 | `import.activatePlugins` | `true` | `--activate-plugins`. |
 | `import.publishChanges` | `false` | `--publish-changes` on the staging import. |
@@ -190,10 +190,11 @@ Reads the solution version from the environment, exports a managed zip to `expor
 ```powershell
 .\import-solution.ps1                      # newest zip in exports\, confirm before import
 .\import-solution.ps1 -ZipPath exports\..._managed.zip
+.\import-solution.ps1 -Mode update         # first-time import (no existing solution in target)
 .\import-solution.ps1 -Force               # no confirmation (CI)
 ```
 
-Imports a managed zip into staging with `--activate-plugins --async`. Prompts for confirmation (showing the target org) unless `-Force`.
+Imports a managed zip into staging with `--activate-plugins --async`, using `import.mode` (default `upgrade`). Prompts for confirmation (showing the target org + import mode) unless `-Force`. Pass `-Mode update|upgrade|holding` to override the configured mode for one run - use `-Mode update` for the first import into a fresh target.
 
 ### deploy-solution.ps1
 
@@ -214,6 +215,8 @@ With `-PushAssets`, runs Step 0a (plugins) and Step 0b (web resources, forced `-
 | `-SolutionName` | map config (`activeSolution`) | Solution to export. |
 | `-PushAssets` | (off) | Run the plugin + web-resource push first. |
 | `-Configuration` | `Debug` | Plugin build config when `-PushAssets`. |
+| `-Version` | map config (`versionBump`) | Explicit `a.b.c.d` version for the export bump. |
+| `-Mode` | map config (`import.mode`) | Import mode `update`/`upgrade`/`holding` for the staging import. |
 | `-SkipAudit` | (off) | Skip the source-tree commit. |
 | `-Force` | (off) | Skip the staging import confirmation. |
 

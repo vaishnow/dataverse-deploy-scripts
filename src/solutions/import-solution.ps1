@@ -22,6 +22,7 @@ One-time setup:
 param(
     [string]$AuthProfile,
     [string]$ZipPath,
+    [ValidateSet("update", "upgrade", "holding")][string]$Mode,
     [switch]$Force
 )
 
@@ -32,6 +33,7 @@ Set-Location $PSScriptRoot
 $cfg = Get-DeployConfig
 if (-not $AuthProfile) { $AuthProfile = $cfg.TargetProfile }
 $s = $cfg.Settings
+if (-not $Mode) { $Mode = $s.ImportMode }
 
 if (-not $ZipPath) {
     $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
@@ -47,6 +49,7 @@ if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfi
 Write-Host "Target profile : $AuthProfile"
 Write-Host (Assert-TargetInstance $cfg.TargetInstance)
 Write-Host "Solution zip   : $ZipPath"
+Write-Host "Import mode    : $Mode"
 
 if (-not $Force -and $s.ImportRequireConfirm) {
     $answer = Read-Host "Import this solution into the environment above? (y/N)"
@@ -54,7 +57,7 @@ if (-not $Force -and $s.ImportRequireConfirm) {
 }
 
 $importArgs = @('--path', $ZipPath, '--async', '--max-async-wait-time', $s.ImportMaxAsyncWaitMin)
-switch ($s.ImportMode) {
+switch ($Mode) {
     'upgrade' { $importArgs += '--stage-and-upgrade' }
     'holding' { $importArgs += '--import-as-holding' }
 }
