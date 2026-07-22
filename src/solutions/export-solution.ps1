@@ -22,6 +22,7 @@ One-time setup:
 param(
     [string]$AuthProfile,
     [string]$SolutionName,
+    [string]$Version,
     [switch]$SkipAudit
 )
 
@@ -41,7 +42,27 @@ if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfi
 $solutions = pac solution list --json | ConvertFrom-Json
 $solution = $solutions | Where-Object { $_.SolutionUniqueName -eq $SolutionName }
 if (-not $solution) { throw "Solution '$SolutionName' not found in the environment." }
-$version = $solution.VersionNumber -replace '\.', '_'
+$current = $solution.VersionNumber
+
+# Bump the online version first (config-driven), or use an explicit -Version override, so the
+# export carries the new number. -Version wins over the versionBump setting.
+if ($Version)
+{
+    if ($Version -notmatch '^\d+(\.\d+){1,3}$') { throw "-Version must look like a.b.c.d (e.g. 1.0.0.50). Got '$Version'." }
+    $target = $Version
+}
+else
+{
+    $target = Get-NextSolutionVersion -Current $current -Bump $s.ExportVersionBump
+}
+if ($target -ne $current)
+{
+    Write-Host "Bumping solution version: $current -> $target"
+    pac solution online-version --solution-name $SolutionName --solution-version $target
+    if ($LASTEXITCODE -ne 0) { throw "pac solution online-version failed." }
+    $current = $target
+}
+$version = $current -replace '\.', '_'
 
 $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
 if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }

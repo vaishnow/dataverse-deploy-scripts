@@ -7,13 +7,14 @@
   "settings": {
     "solutionExport": {
       "type": "Managed",
-      "autoCommit": true
+      "autoCommit": true,
+      "versionBump": "revision"
     },
     "import": {
       "mode": "update",
       "maxAsyncWaitMinutes": 60,
       "activatePlugins": true,
-      "publishChanges": false,
+      "publishChanges": true,
       "skipLowerVersion": false,
       "forceOverwrite": false,
       "requireConfirm": true

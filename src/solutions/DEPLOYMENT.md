@@ -88,7 +88,7 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
 
 ```json
 "settings": {
-  "solutionExport": { "type": "Managed", "autoCommit": true },
+  "solutionExport": { "type": "Managed", "autoCommit": true, "versionBump": "revision" },
   "import": {
     "mode": "update",
     "maxAsyncWaitMinutes": 60,
@@ -106,6 +106,7 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
 |-----|---------|--------|
 | `solutionExport.type` | `Managed` | Export type. Drives `pac solution export --managed`, the zip suffix (`_managed`/`_unmanaged`), **and** the `audit` unpack `-p` — all in lockstep. |
 | `solutionExport.autoCommit` | `true` | Whether `export-solution` runs the audit stage+commit. `false` = refresh the unpacked tree only, no git. |
+| `solutionExport.versionBump` | `revision` | Bump the online solution version before export via `pac solution online-version`. `none` = no bump; `revision`/`build`/`minor`/`major` bump that segment (`major.minor.build.revision`) and zero the lower ones. `export-solution -Version a.b.c.d` overrides this with an explicit version for that run. |
 | `import.mode` | `update` | `update` (plain), `upgrade` (`--stage-and-upgrade`), or `holding` (`--import-as-holding`). |
 | `import.maxAsyncWaitMinutes` | `60` | `--max-async-wait-time` for the staging import and the webresource round-trip import. |
 | `import.activatePlugins` | `true` | `--activate-plugins`. |

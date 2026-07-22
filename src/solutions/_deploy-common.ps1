@@ -64,6 +64,7 @@ function Resolve-DeploySettings
     [pscustomobject]@{
         ExportType             = Get-OrDefault $exp 'type' 'Managed'
         ExportAutoCommit       = [bool](Get-OrDefault $exp 'autoCommit' $true)
+        ExportVersionBump      = Get-OrDefault $exp 'versionBump' 'revision'
         ImportMode             = Get-OrDefault $imp 'mode' 'update'
         ImportMaxAsyncWaitMin  = [int](Get-OrDefault $imp 'maxAsyncWaitMinutes' 60)
         ImportActivatePlugins  = [bool](Get-OrDefault $imp 'activatePlugins' $true)
@@ -90,6 +91,27 @@ function Assert-EnvGuard
     {
         throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
     }
+}
+
+function Get-NextSolutionVersion
+{
+    # Compute the next 4-part version (major.minor.build.revision) by bumping one segment and
+    # zeroing the lower ones. $Bump: none|major|minor|build|revision. 'none' returns $Current as-is.
+    param([Parameter(Mandatory)][string]$Current, [string]$Bump)
+
+    if (-not $Bump -or $Bump -eq 'none') { return $Current }
+
+    $parts = @($Current -split '\.') + @('0', '0', '0', '0')
+    $v = @([int]$parts[0], [int]$parts[1], [int]$parts[2], [int]$parts[3])
+    switch ($Bump)
+    {
+        'major'    { $v[0]++; $v[1] = 0; $v[2] = 0; $v[3] = 0 }
+        'minor'    { $v[1]++; $v[2] = 0; $v[3] = 0 }
+        'build'    { $v[2]++; $v[3] = 0 }
+        'revision' { $v[3]++ }
+        default    { throw "Unknown versionBump '$Bump' (expected none|major|minor|build|revision)." }
+    }
+    return "$($v[0]).$($v[1]).$($v[2]).$($v[3])"
 }
 
 function Assert-TargetInstance

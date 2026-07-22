@@ -21,6 +21,7 @@ param(
     [string]$SrcProfile,
     [string]$TargetProfile,
     [string]$SolutionName,
+    [string]$Version,
     [switch]$SkipAudit,
     [switch]$Force,
     [switch]$PushAssets,
@@ -45,7 +46,7 @@ if ($PushAssets) {
 }
 
 Write-Host "=== Step 1/2: Export from '$SrcProfile' ==="
-.\export-solution.ps1 -AuthProfile $SrcProfile -SolutionName $SolutionName -SkipAudit:$SkipAudit
+.\export-solution.ps1 -AuthProfile $SrcProfile -SolutionName $SolutionName -Version $Version -SkipAudit:$SkipAudit
 
 Write-Host "=== Step 2/2: Import into '$TargetProfile' ==="
 .\import-solution.ps1 -AuthProfile $TargetProfile -Force:$Force
