@@ -38,6 +38,14 @@ $s = $cfg.Settings
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
+# Publish pending customizations in dev first so the export captures the latest state.
+if ($s.ExportPublishBeforeExport)
+{
+    Write-Host "Publishing all customizations before export..."
+    pac solution publish
+    if ($LASTEXITCODE -ne 0) { throw "pac solution publish failed." }
+}
+
 # Version from the environment -> zip named like the existing convention: <Name>_1_0_0_48_<type>.zip
 $solutions = pac solution list --json | ConvertFrom-Json
 $solution = $solutions | Where-Object { $_.SolutionUniqueName -eq $SolutionName }

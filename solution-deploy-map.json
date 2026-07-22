@@ -8,7 +8,8 @@
     "solutionExport": {
       "type": "Managed",
       "autoCommit": true,
-      "versionBump": "revision"
+      "versionBump": "revision",
+      "publishBeforeExport": true
     },
     "import": {
       "mode": "update",

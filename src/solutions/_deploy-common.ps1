@@ -65,6 +65,7 @@ function Resolve-DeploySettings
         ExportType             = Get-OrDefault $exp 'type' 'Managed'
         ExportAutoCommit       = [bool](Get-OrDefault $exp 'autoCommit' $true)
         ExportVersionBump      = Get-OrDefault $exp 'versionBump' 'revision'
+        ExportPublishBeforeExport = [bool](Get-OrDefault $exp 'publishBeforeExport' $true)
         ImportMode             = Get-OrDefault $imp 'mode' 'update'
         ImportMaxAsyncWaitMin  = [int](Get-OrDefault $imp 'maxAsyncWaitMinutes' 60)
         ImportActivatePlugins  = [bool](Get-OrDefault $imp 'activatePlugins' $true)
