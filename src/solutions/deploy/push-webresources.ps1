@@ -3,7 +3,7 @@
 Pushes local web-resource script files into the dev environment via a pac solution round-trip.
 
 .DESCRIPTION
-pac CLI has no web-resource write command, so this round-trips the containing solution:
+pac CLI has no web-resource write command, so this round-trips a solution:
   1. Load solution-deploy-map.json (logical name -> local path)
   2. Verify every local source file exists
   3. pac auth select -> dev profile; guard that the profile's org matches the map url
@@ -11,6 +11,11 @@ pac CLI has no web-resource write command, so this round-trips the containing so
   5. Overwrite each unpacked web-resource content file from its mapped local file
   6. pac solution pack -> import back into dev
   7. -Publish: publish customizations on import (form/script changes go live)
+
+The mapping (which local file backs which web resource) is read from the mapping solution
+(activeSolution, or -SolutionName). The export/pack/import round-trip targets the push
+solution: map key webresourceSolution when set, else the mapping solution. When they differ,
+the mapped web resources must also be members of the push solution.
 
 Runs against dev only (the source env, recoverable). On failure the work folder under
 exports\ is left in place for inspection.
@@ -38,20 +43,21 @@ Set-Location $PSScriptRoot
 . (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
-# The WR round-trip can target a solution distinct from activeSolution (map: webresourceSolution).
-# An explicit -SolutionName always wins; otherwise fall back to webresourceSolution when set.
-if (-not $SolutionName -and $cfg.WebresourceSolution -and $cfg.WebresourceSolution -ne $cfg.SolutionName) {
-    $cfg = Get-DeployConfig -Environment $Environment -SolutionName $cfg.WebresourceSolution -MapPath $MapPath
-}
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
 $Environment = $cfg.Environment
 $SolutionName = $cfg.SolutionName
 $repoRoot = $cfg.RepoRoot
 
+# Mapping (WR logical name -> local path) comes from the resolved solution node
+# (activeSolution unless -SolutionName was passed).
 if (-not $cfg.EnvNode) { throw "Environment '$Environment' not found in $($cfg.MapPath)." }
 $solution = $cfg.SolutionNode
 if (-not $solution -or -not $solution.webresources) { throw "Solution '$SolutionName' has no webresources in $($cfg.MapPath)." }
 $webresources = @($solution.webresources.PSObject.Properties)
+
+# The export/pack/import round-trip can target a different solution than the mapping's
+# (map: webresourceSolution) - the mapped web resources must also be members of it.
+$pushSolution = if ($cfg.WebresourceSolution) { $cfg.WebresourceSolution } else { $SolutionName }
 
 # 1. Verify every local source file exists before any pac call.
 $missingLocal = @()
@@ -72,13 +78,13 @@ $work = Join-Path $cfg.ExportsDir "push-webresources"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
 New-Item -ItemType Directory $work -Force | Out-Null
 
-# 4. Export unmanaged + unpack.
-$zip = "$work\$SolutionName.zip"
-pac solution export --name $SolutionName --path $zip
-if ($LASTEXITCODE -ne 0) { throw "pac solution export failed for '$SolutionName'." }
+# 4. Export unmanaged + unpack (the push solution, which may differ from the mapping solution).
+$zip = "$work\$pushSolution.zip"
+pac solution export --name $pushSolution --path $zip
+if ($LASTEXITCODE -ne 0) { throw "pac solution export failed for '$pushSolution'." }
 if (-not (Test-Path $zip)) { throw "Export reported success but zip not found: $zip" }
 
-$unpacked = "$work\$SolutionName"
+$unpacked = "$work\$pushSolution"
 pac solution unpack -z $zip -f $unpacked -p Unmanaged
 if ($LASTEXITCODE -ne 0) { throw "pac solution unpack failed for $zip." }
 
@@ -104,7 +110,7 @@ foreach ($wr in $webresources) {
 }
 
 # 7. Pack to a new zip (keep the exported one for diagnosis) + import back into dev.
-$pushZip = "$work\$($SolutionName)_push.zip"
+$pushZip = "$work\$($pushSolution)_push.zip"
 pac solution pack -z $pushZip -f $unpacked -p Unmanaged
 if ($LASTEXITCODE -ne 0) { throw "pac solution pack failed." }
 
@@ -117,5 +123,5 @@ else { pac solution import --path $pushZip --async --max-async-wait-time $wait -
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 
 Remove-Item $work -Recurse -Force
-Write-Host "Pushed $($webresources.Count) web resource(s) into '$Environment'."
+Write-Host "Pushed $($webresources.Count) web resource(s) into '$Environment' via solution '$pushSolution'."
 if (-not $Publish) { Write-Host "Publish pending: run with -Publish (or publish in the maker portal) before the changes show on forms." }
