@@ -38,6 +38,11 @@ Set-Location $PSScriptRoot
 . (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
+# The WR round-trip can target a solution distinct from activeSolution (map: webresourceSolution).
+# An explicit -SolutionName always wins; otherwise fall back to webresourceSolution when set.
+if (-not $SolutionName -and $cfg.WebresourceSolution -and $cfg.WebresourceSolution -ne $cfg.SolutionName) {
+    $cfg = Get-DeployConfig -Environment $Environment -SolutionName $cfg.WebresourceSolution -MapPath $MapPath
+}
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
 $Environment = $cfg.Environment
 $SolutionName = $cfg.SolutionName

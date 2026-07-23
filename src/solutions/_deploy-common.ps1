@@ -40,6 +40,7 @@ function Get-DeployConfig
         Url            = $url
         SolutionName   = $SolutionName
         SolutionNode   = $solNode
+        WebresourceSolution = $map.webresourceSolution
         SrcProfile     = $map.srcProfile
         TargetProfile  = $map.targetProfile
         TargetInstance = $map.targetInstance
