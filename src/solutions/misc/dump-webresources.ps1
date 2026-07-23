@@ -12,11 +12,14 @@ Steps:
   2. resolve the solution id by unique name
   3. list its web-resource components (solutioncomponent, componenttype 61), joined to the
      webresource table for name / display name / type
-  4. print a table + total, optionally write JSON, and optionally emit a reviewable list of
-     `pac solution add-solution-component` lines (NOT executed) to seed a web-resource-only solution
+  4. print a table + total, optionally write JSON, and (if TargetSolution is set) add every
+     web resource to that solution via `pac solution add-solution-component` - a LIVE write
+
+pac org fetch prints a whitespace-aligned text table (not XML), so Invoke-Fetch parses that
+table by column offsets and returns one object per row (properties named by the column headers,
+e.g. 'wr.name', 'objectid').
 
 Requires: Power Platform CLI (pac) on PATH and an existing auth profile for the target env.
-Not verified against a live org - validate the fetch output parsing on first run.
 #>
 
 # ---- config (edit these; everything the script needs lives here) ----
@@ -28,26 +31,52 @@ $TargetSolution = '<WebResourceSolutionName>'                               # if
 
 $ErrorActionPreference = 'Stop'
 
-# webresourcetype option-set values -> readable names
-$wrTypeName = @{
-    '1' = 'HTML'; '2' = 'CSS'; '3' = 'JScript'; '4' = 'XML'; '5' = 'PNG'; '6' = 'JPG'
-    '7' = 'GIF'; '8' = 'XAP'; '9' = 'XSL'; '10' = 'ICO'; '11' = 'SVG'; '12' = 'RESX'
-}
-
 function Invoke-Fetch
 {
     param([Parameter(Mandatory)][string]$Xml)
 
     $raw = pac org fetch --xml $Xml 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "pac org fetch failed:`n$raw" }
+    # pac can crash on the query yet still exit 0, printing a stack-trace banner instead of a table.
+    if ($raw -match 'non recoverable error|Exception Type:\s') { throw "pac org fetch errored:`n$raw" }
 
-    # pac may print status lines around the XML result; trim to the outer element.
-    $start = $raw.IndexOf('<')
-    $end = $raw.LastIndexOf('>')
-    if ($start -lt 0 -or $end -le $start) { throw "No XML found in fetch output:`n$raw" }
-    $xmlText = $raw.Substring($start, $end - $start + 1)
-    try { return [xml]$xmlText }
-    catch { throw "Could not parse fetch XML:`n$xmlText" }
+    $lines = $raw -split "`r?`n"
+
+    # Skip the pac banner / CLI-version noise; the result table starts at the first real line.
+    $skip = '^(Connected (as|to)|Microsoft PowerPlatform CLI|Version:|Online documentation:|Feedback,|\s*$)'
+    $idx = 0
+    while ($idx -lt $lines.Count -and $lines[$idx] -match $skip) { $idx++ }
+    if ($idx -ge $lines.Count) { return @() }   # no rows returned
+
+    # Header row defines the column names and their start offsets (columns are space-padded, so
+    # slice each data row by these offsets rather than splitting on whitespace - display names
+    # can contain spaces).
+    $header = $lines[$idx]
+    $cols = [regex]::Matches($header, '\S+')
+    if ($cols.Count -eq 0) { return @() }
+    $headerNames = @($cols | ForEach-Object { $_.Value })
+
+    $rows = @()
+    for ($i = $idx + 1; $i -lt $lines.Count; $i++)
+    {
+        $line = $lines[$i]
+        if ($line.Trim() -eq '') { continue }
+
+        $obj = [ordered]@{}
+        for ($c = 0; $c -lt $cols.Count; $c++)
+        {
+            $start = $cols[$c].Index
+            $end = if ($c + 1 -lt $cols.Count) { $cols[$c + 1].Index } else { $line.Length }
+            if ($start -ge $line.Length) { $obj[$headerNames[$c]] = ''; continue }
+            if ($end -gt $line.Length) { $end = $line.Length }
+            $obj[$headerNames[$c]] = $line.Substring($start, $end - $start).Trim()
+        }
+
+        # Defensive: skip a stray repeated header row (paging) if one ever appears.
+        if ($obj[$headerNames[0]] -eq $headerNames[0]) { continue }
+        $rows += [pscustomobject]$obj
+    }
+    return ,$rows
 }
 
 # 1. auth
@@ -60,37 +89,23 @@ Write-Host "Connected org:"
 pac org who
 
 # 2. solution id
-$solDoc = Invoke-Fetch "<fetch><entity name='solution'><attribute name='solutionid'/><filter><condition attribute='uniquename' operator='eq' value='$SolutionName'/></filter></entity></fetch>"
-$solId = $solDoc.resultset.result.solutionid
+$solRows = Invoke-Fetch "<fetch><entity name='solution'><attribute name='solutionid'/><filter><condition attribute='uniquename' operator='eq' value='$SolutionName'/></filter></entity></fetch>"
+$solId = if ($solRows.Count -gt 0) { $solRows[0].solutionid } else { $null }
 if (-not $solId) { throw "Solution '$SolutionName' not found in the connected org." }
 
-# 3. web-resource components + names
-$compXml = @"
-<fetch>
-  <entity name='solutioncomponent'>
-    <attribute name='objectid'/>
-    <filter>
-      <condition attribute='solutionid' operator='eq' value='$solId'/>
-      <condition attribute='componenttype' operator='eq' value='61'/>
-    </filter>
-    <link-entity name='webresource' from='webresourceid' to='objectid' alias='wr'>
-      <attribute name='name'/>
-      <attribute name='displayname'/>
-      <attribute name='webresourcetype'/>
-    </link-entity>
-  </entity>
-</fetch>
-"@
-$doc = Invoke-Fetch $compXml
+# 3. web-resource components + names.
+# NOTE: keep the FetchXML on ONE line - pac org fetch throws XmlException on pretty-printed
+# (multi-line/indented) query strings.
+$compXml = "<fetch><entity name='solutioncomponent'><attribute name='objectid'/><filter><condition attribute='solutionid' operator='eq' value='$solId'/><condition attribute='componenttype' operator='eq' value='61'/></filter><link-entity name='webresource' from='webresourceid' to='objectid' alias='wr'><attribute name='name'/><attribute name='displayname'/><attribute name='webresourcetype'/></link-entity></entity></fetch>"
+$comp = Invoke-Fetch $compXml
 
 $rows = @()
-foreach ($r in $doc.resultset.result)
+foreach ($r in $comp)
 {
-    $t = "$($r.'wr.webresourcetype')"
     $rows += [pscustomobject]@{
         Name        = "$($r.'wr.name')"
         DisplayName = "$($r.'wr.displayname')"
-        Type        = if ($wrTypeName.ContainsKey($t)) { $wrTypeName[$t] } else { $t }
+        Type        = "$($r.'wr.webresourcetype')"
         Id          = "$($r.objectid)"
     }
 }
@@ -108,8 +123,12 @@ if ($OutFile)
 
 if ($TargetSolution)
 {
-    $addFile = "$OutFile.add.ps1"
-    $lines = $rows | ForEach-Object { "pac solution add-solution-component --solutionUniqueName $TargetSolution --component $($_.Id) --componentType 61" }
-    Set-Content $addFile $lines
-    Write-Host "Wrote $addFile ($($lines.Count) add-solution-component lines) - review, then run to seed '$TargetSolution'."
+    Write-Host "Adding $($rows.Count) web resource(s) to '$TargetSolution' (live)..."
+    foreach ($r in $rows)
+    {
+        pac solution add-solution-component --solutionUniqueName $TargetSolution --component $r.Id --componentType 61
+        if ($LASTEXITCODE -ne 0) { throw "add-solution-component failed for $($r.Name) ($($r.Id))." }
+        Write-Host "  + $($r.Name)"
+    }
+    Write-Host "Added $($rows.Count) component(s) to '$TargetSolution'."
 }
