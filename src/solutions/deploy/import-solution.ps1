@@ -35,6 +35,10 @@ if (-not $AuthProfile) { $AuthProfile = $cfg.TargetProfile }
 $s = $cfg.Settings
 if (-not $Mode) { $Mode = $s.ImportMode }
 
+# Import is irreversible (upgrade deletes components; any import overwrites), so the target-instance
+# guard is mandatory - refuse to import into an org we cannot verify by name.
+if (-not $cfg.TargetInstance) { throw "targetInstance is not set in the map. Import requires it (mandatory instance guard). Set 'targetInstance' to the target org's friendly/unique name (pac auth select --name $AuthProfile; pac org who)." }
+
 if (-not $ZipPath) {
     $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
     $latest = Get-ChildItem (Join-Path $cfg.ExportsDir "*_$suffix.zip") -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1

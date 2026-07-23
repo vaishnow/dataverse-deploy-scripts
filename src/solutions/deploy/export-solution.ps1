@@ -38,6 +38,10 @@ $s = $cfg.Settings
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
+# Guard before any irreversible write (publish-all / online-version bump): confirm the connected
+# org matches the map's active-environment host. Fails safe if no url is resolved.
+Assert-EnvGuard $cfg.Url
+
 # Publish pending customizations in dev first so the export captures the latest state.
 if ($s.ExportPublishBeforeExport)
 {
