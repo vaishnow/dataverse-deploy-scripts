@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -SolutionName $SolutionName
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
@@ -73,8 +73,8 @@ if ($target -ne $current)
 $version = $current -replace '\.', '_'
 
 $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
-if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
-$zipPath = "exports\$($SolutionName)_$($version)_$suffix.zip"
+if (-not (Test-Path $cfg.ExportsDir)) { New-Item -ItemType Directory $cfg.ExportsDir | Out-Null }
+$zipPath = Join-Path $cfg.ExportsDir "$($SolutionName)_$($version)_$suffix.zip"
 
 $exportArgs = @('--name', $SolutionName, '--path', $zipPath)
 if ($s.ExportType -eq 'Managed') { $exportArgs += '--managed' }
@@ -84,5 +84,5 @@ if (-not (Test-Path $zipPath)) { throw "Export reported success but zip not foun
 Write-Host "Exported: $zipPath"
 
 if (-not $SkipAudit) {
-    .\audit.ps1 -ZipPath $zipPath -SolutionName $SolutionName -PackType $s.ExportType -Stage:$s.ExportAutoCommit -Commit:$s.ExportAutoCommit
+    & (Join-Path $PSScriptRoot '..\audit\audit.ps1') -ZipPath $zipPath -SolutionName $SolutionName -PackType $s.ExportType -Stage:$s.ExportAutoCommit -Commit:$s.ExportAutoCommit
 }

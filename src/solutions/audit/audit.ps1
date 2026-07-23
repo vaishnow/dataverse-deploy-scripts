@@ -18,8 +18,8 @@ The unpacked folder name defaults to the map config (activeSolution); pass -Solu
 to override.
 
 .EXAMPLE
-.\audit.ps1 -ZipPath exports\<SolutionName>_1_0_0_48_managed.zip -Stage -Commit
-.\audit.ps1 exports\<SolutionName>_1_0_0_48_managed.zip -sc
+.\audit.ps1 -ZipPath ..\exports\<SolutionName>_1_0_0_48_managed.zip -Stage -Commit
+.\audit.ps1 -ZipPath ..\exports\<SolutionName>_1_0_0_48_managed.zip -sc
 #>
 param(
     [Parameter(Mandatory)][string]$ZipPath,
@@ -34,16 +34,18 @@ if ($sc) { $Stage = $true; $Commit = $true }
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }
 
-if (-not $SolutionName -or -not $PackType) {
-    $cfg = Get-DeployConfig
-    if (-not $SolutionName) { $SolutionName = $cfg.SolutionName }
-    if (-not $PackType) { $PackType = $cfg.Settings.ExportType }
-}
-$folder = $SolutionName
+$cfg = Get-DeployConfig
+if (-not $SolutionName) { $SolutionName = $cfg.SolutionName }
+if (-not $PackType) { $PackType = $cfg.Settings.ExportType }
+
+# Unpacked source trees + log live under the shared unpacked\ folder (git-tracked).
+if (-not (Test-Path $cfg.UnpackedDir)) { New-Item -ItemType Directory $cfg.UnpackedDir | Out-Null }
+$folder = Join-Path $cfg.UnpackedDir $SolutionName
+$log = Join-Path $cfg.UnpackedDir 'output.log'
 $temp = "$folder.unpacking"
 if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
 
@@ -60,14 +62,14 @@ Rename-Item $temp $folder
 $filtered = for ($i = 0; $i -lt $output.Count; $i++) {
     if ($i -lt 3 -or $i -gt 4) { $output[$i] }
 }
-Set-Content output.log $filtered
+Set-Content $log $filtered
 
 if ($Stage -or $Commit) {
-    git add output.log "$folder/"
+    git add $log $folder
     if ($LASTEXITCODE -ne 0) { throw "git add failed" }
 }
 if ($Commit) {
     git commit -m "solution: $([IO.Path]::GetFileNameWithoutExtension($ZipPath))"
     if ($LASTEXITCODE -ne 0) { throw "git commit failed (nothing to commit, or hook failure)" }
 }
-Write-Host "Audit completed: $folder\ refreshed from $ZipPath"
+Write-Host "Audit completed: $folder refreshed from $ZipPath"

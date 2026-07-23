@@ -1,6 +1,6 @@
 # Deployment Toolkit
 
-PowerShell scripts that move the **<SolutionName>** solution and its assets between environments using the Power Platform CLI (`pac`). Building blocks for a CI/CD pipeline (pipeline YAML comes later); today they are run by hand from this folder.
+PowerShell scripts that move the **<SolutionName>** solution and its assets between environments using the Power Platform CLI (`pac`). Building blocks for a CI/CD pipeline (pipeline YAML comes later); today they are run by hand from their folders (`deploy\`, `audit\`).
 
 Two directions of flow:
 
@@ -23,7 +23,19 @@ Two directions of flow:
 
 - [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`) on `PATH`.
 - **For plugin builds:** Visual Studio or Build Tools (MSBuild, located automatically via `vswhere`), and NuGet packages already restored (build each plugin solution once in Visual Studio — the scripts do not restore).
-- Run every script from this directory (`src/solutions/`) — all paths are relative to it.
+- Each script self-anchors: it locates its shared config and the `exports\` / `unpacked\` folders by its own path, so you can run it from anywhere. The examples below assume you're **inside the script's folder** (`deploy\` for the deployment scripts, `audit\` for the audit script).
+
+### Layout
+
+```
+src/solutions/
+  _deploy-common.ps1     shared config loader (reads ..\..\solution-deploy-map.json)
+  audit/    audit.ps1        unpack an exported zip into version-tracked source
+  deploy/   deploy-solution.ps1  export-solution.ps1  import-solution.ps1
+            push-plugins.ps1  push-webresources.ps1
+  unpacked/ <SolutionName>/  output.log  the git-tracked unpacked source trees (audit output)
+  exports/  build output — zips, work folders, build logs (gitignored)
+```
 
 ### One-time auth setup
 
@@ -189,7 +201,7 @@ Reads the solution version from the environment, exports a managed zip to `expor
 
 ```powershell
 .\import-solution.ps1                      # newest zip in exports\, confirm before import
-.\import-solution.ps1 -ZipPath exports\..._managed.zip
+.\import-solution.ps1 -ZipPath ..\exports\..._managed.zip
 .\import-solution.ps1 -Mode update         # first-time import (no existing solution in target)
 .\import-solution.ps1 -Force               # no confirmation (CI)
 ```

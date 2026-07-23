@@ -38,7 +38,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
@@ -89,8 +89,8 @@ if ($dirty) { Save-PluginIdCache -Path $cachePath -Environment $Environment -Ids
 if ($missing.Count -gt 0) { throw "Not registered in '$Environment' (register via PRT / import their solution first):`n  $($missing -join "`n  ")" }
 
 # 4. Build + push each assembly. MSBuild output goes to a log (gitignored) to keep the console clean.
-$buildLog = "exports\push-plugins-build.log"
-if (-not (Test-Path "exports")) { New-Item -ItemType Directory "exports" | Out-Null }
+if (-not (Test-Path $cfg.ExportsDir)) { New-Item -ItemType Directory $cfg.ExportsDir | Out-Null }
+$buildLog = Join-Path $cfg.ExportsDir "push-plugins-build.log"
 Remove-Item $buildLog -ErrorAction SilentlyContinue
 
 $verbosity = $cfg.Settings.PluginMsbuildVerbosity

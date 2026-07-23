@@ -35,7 +35,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -Environment $Environment -SolutionName $SolutionName -MapPath $MapPath
 if (-not $AuthProfile) { $AuthProfile = $cfg.SrcProfile }
@@ -63,9 +63,9 @@ if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfi
 Assert-EnvGuard $cfg.Url
 
 # 3. Work folder (under gitignored exports\).
-$work = "exports\push-webresources"
+$work = Join-Path $cfg.ExportsDir "push-webresources"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
-New-Item -ItemType Directory $work | Out-Null
+New-Item -ItemType Directory $work -Force | Out-Null
 
 # 4. Export unmanaged + unpack.
 $zip = "$work\$SolutionName.zip"

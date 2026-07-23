@@ -16,7 +16,7 @@ One-time setup:
 
 .EXAMPLE
 .\import-solution.ps1                          # imports the newest zip in exports\
-.\import-solution.ps1 -ZipPath exports\<SolutionName>_1_0_0_48_managed.zip
+.\import-solution.ps1 -ZipPath ..\exports\<SolutionName>_1_0_0_48_managed.zip
 .\import-solution.ps1 -Force                   # no confirmation prompt (CI)
 #>
 param(
@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig
 if (-not $AuthProfile) { $AuthProfile = $cfg.TargetProfile }
@@ -37,8 +37,8 @@ if (-not $Mode) { $Mode = $s.ImportMode }
 
 if (-not $ZipPath) {
     $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
-    $latest = Get-ChildItem "exports\*_$suffix.zip" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $latest) { throw "No *_$suffix.zip in exports\. Run export-solution.ps1 first or pass -ZipPath." }
+    $latest = Get-ChildItem (Join-Path $cfg.ExportsDir "*_$suffix.zip") -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $latest) { throw "No *_$suffix.zip in $($cfg.ExportsDir). Run export-solution.ps1 first or pass -ZipPath." }
     $ZipPath = $latest.FullName
 }
 if (-not (Test-Path $ZipPath)) { throw "Zip not found: $ZipPath" }

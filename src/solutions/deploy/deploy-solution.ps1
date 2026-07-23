@@ -31,7 +31,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot '_deploy-common.ps1')
+. (Join-Path $PSScriptRoot '..\_deploy-common.ps1')
 
 $cfg = Get-DeployConfig -SolutionName $SolutionName
 if (-not $SrcProfile) { $SrcProfile = $cfg.SrcProfile }
@@ -40,17 +40,19 @@ if (-not $Configuration) { $Configuration = $cfg.Settings.PluginConfiguration }
 if (-not $Mode) { $Mode = $cfg.Settings.ImportMode }
 $SolutionName = $cfg.SolutionName
 
+# Child scripts each Set-Location to their own dir (and export calls ..\audit\audit.ps1, which
+# drifts the session cwd), so invoke them by $PSScriptRoot-anchored path, not a cwd-relative .\.
 if ($PushAssets) {
     Write-Host "=== Step 0a: Build + push plugins into '$SrcProfile' ==="
-    .\push-plugins.ps1 -AuthProfile $SrcProfile -Configuration $Configuration
+    & (Join-Path $PSScriptRoot 'push-plugins.ps1') -AuthProfile $SrcProfile -Configuration $Configuration
     Write-Host "=== Step 0b: Push web resources into '$SrcProfile' ==="
-    .\push-webresources.ps1 -AuthProfile $SrcProfile -Publish
+    & (Join-Path $PSScriptRoot 'push-webresources.ps1') -AuthProfile $SrcProfile -Publish
 }
 
 Write-Host "=== Step 1/2: Export from '$SrcProfile' ==="
-.\export-solution.ps1 -AuthProfile $SrcProfile -SolutionName $SolutionName -Version $Version -SkipAudit:$SkipAudit
+& (Join-Path $PSScriptRoot 'export-solution.ps1') -AuthProfile $SrcProfile -SolutionName $SolutionName -Version $Version -SkipAudit:$SkipAudit
 
 Write-Host "=== Step 2/2: Import into '$TargetProfile' ==="
-.\import-solution.ps1 -AuthProfile $TargetProfile -Mode $Mode -Force:$Force
+& (Join-Path $PSScriptRoot 'import-solution.ps1') -AuthProfile $TargetProfile -Mode $Mode -Force:$Force
 
 Write-Host "Deployment completed."

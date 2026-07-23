@@ -1,6 +1,6 @@
 <#
 Shared helpers for the deployment scripts. Dot-source only (functions, no top-level code):
-  . (Join-Path $PSScriptRoot '_deploy-common.ps1')
+  . (Join-Path $PSScriptRoot '..\_deploy-common.ps1')   # from a script in audit\ or deploy\
 
 Get-DeployConfig reads the switchable identifiers (active environment, active solution,
 dev/staging profiles) from solution-deploy-map.json so switching the toolkit's
@@ -33,6 +33,8 @@ function Get-DeployConfig
         MapPath        = $MapPath
         MapFull        = $mapFull
         RepoRoot       = $repoRoot
+        ExportsDir     = (Join-Path $PSScriptRoot 'exports')
+        UnpackedDir    = (Join-Path $PSScriptRoot 'unpacked')
         Environment    = $Environment
         EnvNode        = $envNode
         Url            = $url
