@@ -1,7 +1,7 @@
 {
   "activeEnvironment": "<DevEnvironmentName>",
   "activeSolution": "<SolutionName>",
-  "webresourceSolution": null,
+  "webresourceSolution": "<WebResourceSolutionName>",
   "srcProfile": "<srcProfile>",
   "targetProfile": "<targetProfile>",
   "targetInstance": "<StagingInstanceName>",

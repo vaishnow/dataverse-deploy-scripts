@@ -23,7 +23,7 @@ Not verified against a live org - validate the fetch output parsing on first run
 $AuthProfile    = '<srcProfile>'                        # pac auth profile to select; '' = use current selection
 $SolutionName   = '<SolutionName>'  # source solution unique name
 $OutFile        = 'webresources-dump.json'         # local JSON output; '' to skip
-$TargetSolution = ''                               # if set, also write "<OutFile>.add.ps1" with add-solution-component lines
+$TargetSolution = '<WebResourceSolutionName>'                               # if set, LIVE-add every web resource to this solution (add-solution-component)
 # ---------------------------------------------------------------------
 
 $ErrorActionPreference = 'Stop'
