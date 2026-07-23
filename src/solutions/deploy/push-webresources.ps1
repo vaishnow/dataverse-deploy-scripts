@@ -88,7 +88,8 @@ $unpacked = "$work\$pushSolution"
 pac solution unpack -z $zip -f $unpacked -p Unmanaged
 if ($LASTEXITCODE -ne 0) { throw "pac solution unpack failed for $zip." }
 
-# 5. Resolve unpacked targets; fail listing all missing before copying anything.
+# 5. Resolve unpacked targets; a web resource missing from the exported solution is a warning
+#    (stale map or not a member of the push solution) - skip it, push the rest.
 $wrRoot = Join-Path $unpacked "WebResources"
 $targets = @{}
 $missingTarget = @()
@@ -99,11 +100,12 @@ foreach ($wr in $webresources) {
     else { $missingTarget += "$($wr.Name)  ->  $target" }
 }
 if ($missingTarget.Count -gt 0) {
-    throw "Web resource(s) not found in the exported solution (stale map or renamed in env):`n  $($missingTarget -join "`n  ")"
+    Write-Warning "Skipping web resource(s) not found in the exported solution (stale map or not a member of '$pushSolution'):`n  $($missingTarget -join "`n  ")"
 }
 
-# 6. Copy local content over unpacked content.
+# 6. Copy local content over unpacked content (only the resources present in the solution).
 foreach ($wr in $webresources) {
+    if (-not $targets.ContainsKey($wr.Value)) { continue }
     $local = Join-Path $repoRoot $wr.Value
     Copy-Item $local $targets[$wr.Value] -Force
     Write-Host "  $($wr.Name) <- $($wr.Value)"
@@ -123,5 +125,5 @@ else { pac solution import --path $pushZip --async --max-async-wait-time $wait -
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 
 Remove-Item $work -Recurse -Force
-Write-Host "Pushed $($webresources.Count) web resource(s) into '$Environment' via solution '$pushSolution'."
+Write-Host "Pushed $($targets.Count) of $($webresources.Count) web resource(s) into '$Environment' via solution '$pushSolution'."
 if (-not $Publish) { Write-Host "Publish pending: run with -Publish (or publish in the maker portal) before the changes show on forms." }
