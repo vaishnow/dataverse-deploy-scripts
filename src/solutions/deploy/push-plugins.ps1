@@ -8,8 +8,9 @@ For each plugin listed in solution-deploy-map.json under the solution's "plugins
   2. pac auth select -> dev profile; guard that the profile's org matches the map url
   3. Resolve each assembly id from the plugin-ids.json cache; live pac org fetch only on a miss
      (id is org-global). -RefreshIds forces a re-fetch of all.
-  4. MSBuild the csproj (net462 classic project)
-  5. pac plugin push --type Assembly -> upload the rebuilt DLL to the existing assembly
+  4. MSBuild every csproj (net462 classic project). A build failure is non-fatal: it is
+     warned in red, collected, and skipped so the remaining plugins still push.
+  5. pac plugin push --type Assembly -> upload each rebuilt DLL to its existing assembly
 
 Updates the assembly binary only. The assembly must already be registered in the target org
 (push updates an existing assembly); brand-new plugin types/steps still need registering via
@@ -88,12 +89,16 @@ foreach ($p in $plugins) {
 if ($dirty) { Save-PluginIdCache -Path $cachePath -Environment $Environment -Ids $cache }
 if ($missing.Count -gt 0) { throw "Not registered in '$Environment' (register via PRT / import their solution first):`n  $($missing -join "`n  ")" }
 
-# 4. Build + push each assembly. MSBuild output goes to a log (gitignored) to keep the console clean.
+# 4. Build every assembly. MSBuild output goes to a log (gitignored) to keep the console clean.
+#    A build failure is NOT fatal: warn in red, collect it, and carry on so one bad plugin
+#    does not block pushing the rest.
 if (-not (Test-Path $cfg.ExportsDir)) { New-Item -ItemType Directory $cfg.ExportsDir | Out-Null }
 $buildLog = Join-Path $cfg.ExportsDir "push-plugins-build.log"
 Remove-Item $buildLog -ErrorAction SilentlyContinue
 
 $verbosity = $cfg.Settings.PluginMsbuildVerbosity
+$failedBuilds = @()
+$built = @()
 foreach ($j in $jobs) {
     Write-Host "Building $($j.Name) ($Configuration)..."
     "===== $($j.Name) ($Configuration) =====" | Add-Content $buildLog
@@ -101,14 +106,35 @@ foreach ($j in $jobs) {
     if ($cfg.Settings.PluginRestore) { $buildArgs += '/restore' }
     $buildArgs += @("/p:Configuration=$Configuration", "/v:$verbosity", '/nologo')
     & $msbuild @buildArgs *>> $buildLog
-    if ($LASTEXITCODE -ne 0) { throw "MSBuild failed for $($j.Name). See $buildLog" }
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "  build FAILED: $($j.Name) (MSBuild exit $LASTEXITCODE, see $buildLog)" -ForegroundColor Red
+        $failedBuilds += "$($j.Name)  (MSBuild exit $LASTEXITCODE)"
+        continue
+    }
 
     $dll = Join-Path (Split-Path $j.Csproj) "bin\$Configuration\$($j.Name).dll"
-    if (-not (Test-Path $dll)) { throw "Build succeeded but DLL not found: $dll" }
+    if (-not (Test-Path $dll)) {
+        Write-Host "  build FAILED: $($j.Name) (build OK but DLL not found: $dll)" -ForegroundColor Red
+        $failedBuilds += "$($j.Name)  (DLL not found: $dll)"
+        continue
+    }
 
-    pac plugin push --type Assembly --pluginId $j.PluginId --pluginFile $dll
-    if ($LASTEXITCODE -ne 0) { throw "pac plugin push failed for $($j.Name)." }
-    Write-Host "  pushed $($j.Name) -> $($j.PluginId)"
+    $built += [pscustomobject]@{ Name = $j.Name; PluginId = $j.PluginId; Dll = $dll }
 }
 
-Write-Host "Pushed $($jobs.Count) plugin assembly(ies) into '$Environment'."
+# 5. Push the successfully-built assemblies (a push failure IS fatal).
+if ($built.Count -eq 0) { throw "All plugin builds failed; nothing to push (see $buildLog)." }
+foreach ($b in $built) {
+    pac plugin push --type Assembly --pluginId $b.PluginId --pluginFile $b.Dll
+    if ($LASTEXITCODE -ne 0) { throw "pac plugin push failed for $($b.Name)." }
+    Write-Host "  pushed $($b.Name) -> $($b.PluginId)"
+}
+
+Write-Host "Pushed $($built.Count) of $($jobs.Count) plugin assembly(ies) into '$Environment'."
+
+# Final red summary of any builds that were skipped.
+if ($failedBuilds.Count -gt 0) {
+    Write-Host ""
+    Write-Host "Build FAILED for $($failedBuilds.Count) plugin(s) - NOT pushed (see $buildLog):" -ForegroundColor Red
+    foreach ($f in $failedBuilds) { Write-Host "  $f" -ForegroundColor Red }
+}
