@@ -65,10 +65,9 @@ $filtered = for ($i = 0; $i -lt $output.Count; $i++) {
 Set-Content $log $filtered
 
 if ($Stage -or $Commit) {
-    # -f: the log matches the *.log gitignore rule, so it must be force-added to be tracked.
-    git add -f $log
-    if ($LASTEXITCODE -ne 0) { throw "git add failed" }
-    git add $folder
+    # The log is un-ignored via a .gitignore negation (!src/solutions/unpacked/*_output.log),
+    # so a plain add tracks it - no -f needed.
+    git add $log $folder
     if ($LASTEXITCODE -ne 0) { throw "git add failed" }
 }
 if ($Commit) {
