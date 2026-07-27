@@ -134,6 +134,143 @@ function Assert-TargetInstance
     return $who
 }
 
+function Get-ComponentTypeName
+{
+    # Solution component type -> readable name (the types that turn up in import dependencies).
+    param([string]$Type)
+
+    $names = @{
+        '1' = 'Entity'; '2' = 'Attribute'; '3' = 'Relationship'; '9' = 'Option Set'
+        '10' = 'Entity Relationship'; '20' = 'Security Role'; '22' = 'Display String'
+        '24' = 'Form'; '26' = 'View (SavedQuery)'; '29' = 'Process / Workflow'
+        '31' = 'Report'; '48' = 'Ribbon Command'; '50' = 'Ribbon Customization'
+        '59' = 'Chart'; '60' = 'System Form'; '61' = 'Web Resource'; '62' = 'Site Map'
+        '63' = 'Connection Role'; '70' = 'Field Security Profile'; '71' = 'Field Permission'
+        '80' = 'Model-driven App'; '90' = 'Plugin Type'; '91' = 'Plugin Assembly'
+        '92' = 'SDK Message Processing Step'; '93' = 'SDK Step Image'; '95' = 'Service Endpoint'
+        '150' = 'Custom Control (PCF)'; '300' = 'Canvas App'; '371' = 'Connector'
+        '380' = 'Environment Variable (definition)'; '381' = 'Environment Variable (value)'
+    }
+    if ($names.ContainsKey($Type)) { return $names[$Type] }
+    return "Component type $Type"
+}
+
+function Get-ComponentLabel
+{
+    # Best available human label for a dependency node: display name, else schema name, else id.
+    # Parent is appended when present (an attribute or form only makes sense with its entity).
+    param($Node)
+
+    if (-not $Node) { return '(unknown)' }
+    $label = if ($Node.displayName) { $Node.displayName } elseif ($Node.schemaName) { $Node.schemaName } else { "id $($Node.id)" }
+    $parent = if ($Node.parentDisplayName) { $Node.parentDisplayName } elseif ($Node.parentSchemaName) { $Node.parentSchemaName } else { $null }
+    if ($parent) { return "$label (on $parent)" }
+    return $label
+}
+
+function Show-ImportFailure
+{
+    # Explain a failed "pac solution import". Always writes the raw output to $LogPath, then prints
+    # a human-readable summary in yellow: missing-dependency failures are parsed into a list grouped
+    # by the solution that owns the missing component; anything else falls back to the platform's
+    # "reason given" line. If nothing parses, it points at the raw output (already on screen and in
+    # the log) so no detail is ever hidden.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Output, [Parameter(Mandatory)][string]$LogPath)
+
+    Set-Content $LogPath $Output
+    Write-Host ""
+    Write-Host "Full pac output saved to: $LogPath" -ForegroundColor Yellow
+
+    try
+    {
+        # 1. Wait timeout: pac stopped waiting, but the platform job normally keeps running.
+        #    Treated first because it is not a platform failure and must not be re-run blindly.
+        if ($Output -match '(?i)(timed out|timeout (exceeded|reached)|did not complete within|exceeded the (maximum |allotted )?wait)')
+        {
+            Write-Host "Import wait TIMED OUT - pac stopped waiting, but the import is probably STILL RUNNING in the target org." -ForegroundColor Yellow
+            $op = [Regex]::Match($Output, '(?i)asynchronous operation\s+([0-9a-f-]{36})')
+            if ($op.Success)
+            {
+                $id = $op.Groups[1].Value
+                Write-Host "  Async operation id: $id" -ForegroundColor Yellow
+                Write-Host "  Check it finished before re-running (a second import can collide):" -ForegroundColor Yellow
+                Write-Host "    pac org fetch --xml `"<fetch><entity name='asyncoperation'><attribute name='statuscode'/><attribute name='message'/><filter><condition attribute='asyncoperationid' operator='eq' value='$id'/></filter></entity></fetch>`"" -ForegroundColor Yellow
+            }
+            else
+            {
+                Write-Host "  Check Solutions > History in the maker portal before re-running." -ForegroundColor Yellow
+            }
+            Write-Host "  Raise import.maxAsyncWaitMinutes in the map to give long imports more room." -ForegroundColor Yellow
+            return
+        }
+
+        # 2. Missing dependencies: the target lacks components this solution references.
+        $m = [Regex]::Match($Output, '<MissingDependencies.*?</MissingDependencies>', 'Singleline')
+        if ($m.Success)
+        {
+            $deps = @(([xml]$m.Value).MissingDependencies.MissingDependency)
+            Write-Host "Import failed: $($deps.Count) missing dependency(ies) in the target org." -ForegroundColor Yellow
+            foreach ($g in ($deps | Group-Object { $_.Required.solution }))
+            {
+                Write-Host ""
+                Write-Host "  Required from solution '$($g.Name)':" -ForegroundColor Yellow
+                foreach ($d in $g.Group)
+                {
+                    $r = $d.Required
+                    Write-Host "    - [$(Get-ComponentTypeName $r.type)] $(Get-ComponentLabel $r)" -ForegroundColor Yellow
+                    $dep = $d.Dependent
+                    if ($dep -and $dep.id -ne $r.id)
+                    {
+                        Write-Host "        needed by [$(Get-ComponentTypeName $dep.type)] $(Get-ComponentLabel $dep)" -ForegroundColor Yellow
+                    }
+                }
+            }
+            Write-Host ""
+            Write-Host "  Fix: install or upgrade the solutions listed above in the target first." -ForegroundColor Yellow
+            Write-Host "  Anything listed under 'Active' is unmanaged in the source org and was never packaged:" -ForegroundColor Yellow
+            Write-Host "  add it to a solution and ship that first, or drop the reference in the source." -ForegroundColor Yellow
+            return
+        }
+
+        # 3. Upgrade delete phase: components dropped from the solution cannot be removed because
+        #    something else in the target still references them.
+        $dm = [Regex]::Match($Output, '<Dependencies[ >].*?</Dependencies>', 'Singleline')
+        if ($dm.Success)
+        {
+            $items = @(([xml]$dm.Value).Dependencies.Dependency)
+            Write-Host "Import failed: $($items.Count) component(s) cannot be removed - still referenced in the target." -ForegroundColor Yellow
+            foreach ($i in $items)
+            {
+                $req = $i.RequiredComponent
+                $dep = $i.DependentComponent
+                Write-Host ""
+                Write-Host "  Cannot remove  [$(Get-ComponentTypeName $req.type)] $(Get-ComponentLabel $req)" -ForegroundColor Yellow
+                Write-Host "    still used by [$(Get-ComponentTypeName $dep.type)] $(Get-ComponentLabel $dep)" -ForegroundColor Yellow
+            }
+            Write-Host ""
+            Write-Host "  This is the upgrade delete phase: these components were dropped from the solution," -ForegroundColor Yellow
+            Write-Host "  but the target still uses them. Remove the references shown above in the target, or" -ForegroundColor Yellow
+            Write-Host "  import with -Mode update (keeps removed components instead of deleting them)." -ForegroundColor Yellow
+            return
+        }
+
+        # 4. Anything else: surface the platform's own reason line.
+        $reason = [Regex]::Match($Output, '(?m)^.*The reason given was:\s*(?<msg>.+)$')
+        if ($reason.Success)
+        {
+            Write-Host "Import failed. Reason reported by the platform:" -ForegroundColor Yellow
+            Write-Host "  $($reason.Groups['msg'].Value.Trim())" -ForegroundColor Yellow
+            return
+        }
+    }
+    catch
+    {
+        Write-Host "Could not parse the failure: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+
+    Write-Host "No known failure pattern matched - see the raw pac output above and in $LogPath." -ForegroundColor Yellow
+}
+
 function Get-PluginAssemblyId
 {
     # Live-resolve a plugin assembly's id via a single filtered FetchXML query. Returns $null when

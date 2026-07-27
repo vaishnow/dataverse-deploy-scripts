@@ -69,6 +69,17 @@ if ($s.ImportActivatePlugins) { $importArgs += '--activate-plugins' }
 if ($s.ImportPublishChanges) { $importArgs += '--publish-changes' }
 if ($s.ImportSkipLowerVersion) { $importArgs += '--skip-lower-version' }
 if ($s.ImportForceOverwrite) { $importArgs += '--force-overwrite' }
-pac solution import @importArgs
-if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
+# Tee so the async progress still streams live (imports run for minutes) while the output is
+# captured for failure parsing. 2>&1 turns pac's stderr into ErrorRecords, which under EAP=Stop
+# can abort the pipeline before we get to explain the failure, so relax it for this call only.
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+pac solution import @importArgs 2>&1 | Tee-Object -Variable importOut
+$importExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+
+if ($importExit -ne 0) {
+    Show-ImportFailure -Output ($importOut | Out-String) -LogPath (Join-Path $cfg.ExportsDir "import-failure.log")
+    throw "pac solution import failed (exit $importExit). See the summary above."
+}
 Write-Host "Import completed."
