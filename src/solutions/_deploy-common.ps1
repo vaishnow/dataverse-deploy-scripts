@@ -155,6 +155,50 @@ function Get-ComponentTypeName
     return "Component type $Type"
 }
 
+function Request-UserAttention
+{
+    # A deployment can sit for minutes before it needs a y/N, by which point the window is buried.
+    # Beep and flash the console's taskbar button so the wait is noticed. Windows only lets the
+    # foreground process call SetForegroundWindow, so that is a best-effort extra on top of the
+    # flash, which always works. Entirely cosmetic: never let it break a deployment.
+    try
+    {
+        if (-not [Environment]::UserInteractive) { return }
+
+        if (-not ('Deploy.Win' -as [type]))
+        {
+            Add-Type -Namespace Deploy -Name Win -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct FLASHWINFO
+{
+    public uint cbSize;
+    public IntPtr hwnd;
+    public uint dwFlags;
+    public uint uCount;
+    public uint dwTimeout;
+}
+[DllImport("kernel32.dll")] public static extern IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+'@
+        }
+
+        $hwnd = [Deploy.Win]::GetConsoleWindow()
+        if ($hwnd -eq [IntPtr]::Zero) { return }
+
+        $fi = New-Object Deploy.Win+FLASHWINFO
+        $fi.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($fi)
+        $fi.hwnd = $hwnd
+        $fi.dwFlags = 0x0F   # FLASHW_ALL | FLASHW_TIMERNOFG: flash until the window is focused
+        $fi.uCount = 5
+        $fi.dwTimeout = 0
+        [void][Deploy.Win]::FlashWindowEx([ref]$fi)
+        [void][Deploy.Win]::SetForegroundWindow($hwnd)
+        [Console]::Beep(880, 200)
+    }
+    catch { }
+}
+
 function Invoke-PacFetch
 {
     # Run a FetchXML query and parse pac's whitespace-aligned table output into objects, one per

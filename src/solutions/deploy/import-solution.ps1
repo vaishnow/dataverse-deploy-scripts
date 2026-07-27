@@ -56,6 +56,7 @@ Write-Host "Solution zip   : $ZipPath"
 Write-Host "Import mode    : $Mode"
 
 if (-not $Force -and $s.ImportRequireConfirm) {
+    Request-UserAttention
     $answer = Read-Host "Import this solution into the environment above? (y/N)"
     if ($answer -ne "y") { Write-Host "Aborted."; exit 1 }
 }
