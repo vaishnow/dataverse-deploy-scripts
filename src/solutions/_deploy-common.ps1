@@ -155,6 +155,49 @@ function Get-ComponentTypeName
     return "Component type $Type"
 }
 
+function Invoke-PacFetch
+{
+    # Run a FetchXML query and parse pac's whitespace-aligned table output into objects, one per
+    # row, with properties named after the column headers (the requested attribute names).
+    # Keep $Xml on ONE line: pac throws XmlException on pretty-printed (indented) FetchXML.
+    param([Parameter(Mandatory)][string]$Xml)
+
+    $raw = pac org fetch --xml $Xml 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "pac org fetch failed:`n$raw" }
+    # pac can crash on the query yet still exit 0, printing a stack-trace banner instead of a table.
+    if ($raw -match 'non recoverable error|Exception Type:\s') { throw "pac org fetch errored:`n$raw" }
+    if ($raw -match '(?m)^\s*No results returned\.') { return @() }
+
+    $lines = $raw -split "`r?`n"
+    $skip = '^(Connected (as|to)|Microsoft PowerPlatform CLI|Version:|Online documentation:|Feedback,|\s*$)'
+    $idx = 0
+    while ($idx -lt $lines.Count -and $lines[$idx] -match $skip) { $idx++ }
+    if ($idx -ge $lines.Count) { return @() }
+
+    $cols = [regex]::Matches($lines[$idx], '\S+')
+    if ($cols.Count -eq 0) { return @() }
+    $headerNames = @($cols | ForEach-Object { $_.Value })
+
+    $rows = @()
+    for ($i = $idx + 1; $i -lt $lines.Count; $i++)
+    {
+        $line = $lines[$i]
+        if ($line.Trim() -eq '') { continue }
+        $obj = [ordered]@{}
+        for ($c = 0; $c -lt $cols.Count; $c++)
+        {
+            $start = $cols[$c].Index
+            $end = if ($c + 1 -lt $cols.Count) { $cols[$c + 1].Index } else { $line.Length }
+            if ($start -ge $line.Length) { $obj[$headerNames[$c]] = ''; continue }
+            if ($end -gt $line.Length) { $end = $line.Length }
+            $obj[$headerNames[$c]] = $line.Substring($start, $end - $start).Trim()
+        }
+        if ($obj[$headerNames[0]] -eq $headerNames[0]) { continue }
+        $rows += [pscustomobject]$obj
+    }
+    return ,$rows
+}
+
 function Get-ComponentLabel
 {
     # Best available human label for a dependency node: display name, else schema name, else id.
@@ -254,7 +297,38 @@ function Show-ImportFailure
             return
         }
 
-        # 4. Anything else: surface the platform's own reason line.
+        # 4. Another solution operation holds the per-environment lock. Nothing was applied and the
+        #    import is retryable, so query which job is actually blocking instead of guessing.
+        if ($Output -match '(?i)previous \[Import\] running|another solution at the same time')
+        {
+            Write-Host "Import rejected: another solution operation is already running in the target org." -ForegroundColor Yellow
+            Write-Host "Nothing was applied - retry once the job below finishes." -ForegroundColor Yellow
+            try
+            {
+                $jobs = @(Invoke-PacFetch "<fetch><entity name='importjob'><attribute name='solutionname'/><attribute name='progress'/><attribute name='startedon'/><order attribute='startedon' descending='true'/><filter><condition attribute='completedon' operator='null'/></filter></entity></fetch>")
+                if ($jobs.Count -gt 0)
+                {
+                    Write-Host ""
+                    Write-Host "  In-flight import(s) holding the lock:" -ForegroundColor Yellow
+                    foreach ($j in $jobs)
+                    {
+                        Write-Host "    - $($j.solutionname)   progress $($j.progress)%   started $($j.startedon)" -ForegroundColor Yellow
+                    }
+                }
+                else
+                {
+                    Write-Host "  No in-flight import found - the lock has probably cleared. Retry now." -ForegroundColor Yellow
+                }
+            }
+            catch
+            {
+                Write-Host "  Could not query in-flight imports: $($_.Exception.Message)" -ForegroundColor Yellow
+                Write-Host "  Check Solutions > History in the maker portal." -ForegroundColor Yellow
+            }
+            return
+        }
+
+        # 5. Anything else: surface the platform's own reason line.
         $reason = [Regex]::Match($Output, '(?m)^.*The reason given was:\s*(?<msg>.+)$')
         if ($reason.Success)
         {
