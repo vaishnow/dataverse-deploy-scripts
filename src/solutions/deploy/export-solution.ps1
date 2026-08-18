@@ -80,6 +80,17 @@ $suffix = if ($s.ExportType -eq 'Managed') { 'managed' } else { 'unmanaged' }
 if (-not (Test-Path $cfg.ExportsDir)) { New-Item -ItemType Directory $cfg.ExportsDir | Out-Null }
 $zipPath = Join-Path $cfg.ExportsDir "$($SolutionName)_$($version)_$suffix.zip"
 
+# A re-export of the same version would silently overwrite the zip already on disk, so keep
+# the old one aside, stamped with its own creation time.
+if (Test-Path $zipPath)
+{
+    $existing = Get-Item $zipPath
+    $stamp = $existing.CreationTime.ToString('yyyyMMdd_HHmmss')
+    $archived = Join-Path $cfg.ExportsDir "$([IO.Path]::GetFileNameWithoutExtension($zipPath))_$stamp.zip"
+    Move-Item $zipPath $archived
+    Write-Host "Existing export renamed: $archived"
+}
+
 $exportArgs = @('--name', $SolutionName, '--path', $zipPath)
 if ($s.ExportType -eq 'Managed') { $exportArgs += '--managed' }
 pac solution export @exportArgs
