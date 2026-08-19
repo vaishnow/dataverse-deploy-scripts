@@ -14,7 +14,7 @@
     },
     "import": {
       "mode": "upgrade",
-      "maxAsyncWaitMinutes": 60,
+      "maxAsyncWaitMinutes": 120,
       "activatePlugins": true,
       "publishChanges": false,
       "skipLowerVersion": false,
