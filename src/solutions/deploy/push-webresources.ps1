@@ -73,6 +73,11 @@ if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfi
 
 Assert-EnvGuard $cfg.Url
 
+# Bind the export and the re-import to the mapped url. pac's active auth profile is global machine
+# state, and this round-trip re-imports a whole solution - being retargeted between the export and
+# the import would push dev's web resources into a different org.
+$envArgs = Get-EnvArgs $cfg.Url
+
 # 3. Work folder (under gitignored exports\).
 $work = Join-Path $cfg.ExportsDir "push-webresources"
 if (Test-Path $work) { Remove-Item $work -Recurse -Force }
@@ -80,7 +85,7 @@ New-Item -ItemType Directory $work -Force | Out-Null
 
 # 4. Export unmanaged + unpack (the push solution, which may differ from the mapping solution).
 $zip = "$work\$pushSolution.zip"
-pac solution export --name $pushSolution --path $zip
+pac solution export @envArgs --name $pushSolution --path $zip
 if ($LASTEXITCODE -ne 0) { throw "pac solution export failed for '$pushSolution'." }
 if (-not (Test-Path $zip)) { throw "Export reported success but zip not found: $zip" }
 
@@ -120,8 +125,8 @@ $wait = $cfg.Settings.ImportMaxAsyncWaitMin
 # --activate-plugins is always passed here (not a setting): this round-trip re-imports the whole
 # solution (incl. plugin SDK steps), and importing without it deactivates those steps in dev.
 # Keeping steps active is a correctness requirement of the WR push, not a deployment policy.
-if ($Publish) { pac solution import --path $pushZip --async --max-async-wait-time $wait --activate-plugins --publish-changes }
-else { pac solution import --path $pushZip --async --max-async-wait-time $wait --activate-plugins }
+if ($Publish) { pac solution import @envArgs --path $pushZip --async --max-async-wait-time $wait --activate-plugins --publish-changes }
+else { pac solution import @envArgs --path $pushZip --async --max-async-wait-time $wait --activate-plugins }
 if ($LASTEXITCODE -ne 0) { throw "pac solution import failed." }
 
 Remove-Item $work -Recurse -Force

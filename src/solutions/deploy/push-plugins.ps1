@@ -71,6 +71,10 @@ if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfi
 
 Assert-EnvGuard $cfg.Url
 
+# Bind every org call to the mapped url - pac's active auth profile is global machine state and
+# another pac process can retarget it between the id lookups and the pushes below.
+$envArgs = Get-EnvArgs $cfg.Url
+
 # 3. Resolve assembly ids cache-first; live-fetch only on a miss, then persist the cache.
 $cachePath = Join-Path $repoRoot 'plugin-ids.json'
 $cache = if ($RefreshIds) { @{} } else { Get-PluginIdCache -Path $cachePath -Environment $Environment }
@@ -80,7 +84,7 @@ $dirty = $false
 foreach ($p in $plugins) {
     $id = $cache[$p.Name]
     if (-not $id) {
-        $id = Get-PluginAssemblyId $p.Name
+        $id = Get-PluginAssemblyId $p.Name -Environment $cfg.Url
         if ($id) { $cache[$p.Name] = $id; $dirty = $true }
     }
     if (-not $id) { $missing += $p.Name; continue }
@@ -125,7 +129,7 @@ foreach ($j in $jobs) {
 # 5. Push the successfully-built assemblies (a push failure IS fatal).
 if ($built.Count -eq 0) { throw "All plugin builds failed; nothing to push (see $buildLog)." }
 foreach ($b in $built) {
-    pac plugin push --type Assembly --pluginId $b.PluginId --pluginFile $b.Dll
+    pac plugin push @envArgs --type Assembly --pluginId $b.PluginId --pluginFile $b.Dll
     if ($LASTEXITCODE -ne 0) { throw "pac plugin push failed for $($b.Name)." }
     Write-Host "  pushed $($b.Name) -> $($b.PluginId)"
 }

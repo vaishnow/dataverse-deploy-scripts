@@ -38,20 +38,25 @@ $s = $cfg.Settings
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
 
-# Guard before any irreversible write (publish-all / online-version bump): confirm the connected
-# org matches the map's active-environment host. Fails safe if no url is resolved.
+# Guard before any irreversible write (publish-all / online-version bump): confirm the selected
+# profile can reach the map's active-environment host. Fails safe if no url is resolved.
 Assert-EnvGuard $cfg.Url
+
+# Bind every org call to the mapped url. pac's active auth profile is global machine state, so
+# without this a concurrent pac elsewhere can retarget individual calls mid-run - which is how a
+# publish once landed in staging while the version bump went to dev.
+$envArgs = Get-EnvArgs $cfg.Url
 
 # Publish pending customizations in dev first so the export captures the latest state.
 if ($s.ExportPublishBeforeExport)
 {
     Write-Host "Publishing all customizations before export..."
-    pac solution publish
+    pac solution publish @envArgs
     if ($LASTEXITCODE -ne 0) { throw "pac solution publish failed." }
 }
 
 # Version from the environment -> zip named like the existing convention: <Name>_1_0_0_48_<type>.zip
-$solutions = pac solution list --json | ConvertFrom-Json
+$solutions = pac solution list @envArgs --json | ConvertFrom-Json
 $solution = $solutions | Where-Object { $_.SolutionUniqueName -eq $SolutionName }
 if (-not $solution) { throw "Solution '$SolutionName' not found in the environment." }
 $current = $solution.VersionNumber
@@ -70,7 +75,7 @@ else
 if ($target -ne $current)
 {
     Write-Host "Bumping solution version: $current -> $target"
-    pac solution online-version --solution-name $SolutionName --solution-version $target
+    pac solution online-version @envArgs --solution-name $SolutionName --solution-version $target
     if ($LASTEXITCODE -ne 0) { throw "pac solution online-version failed." }
     $current = $target
 }
@@ -91,7 +96,7 @@ if (Test-Path $zipPath)
     Write-Host "Existing export renamed: $archived"
 }
 
-$exportArgs = @('--name', $SolutionName, '--path', $zipPath)
+$exportArgs = @('--name', $SolutionName, '--path', $zipPath) + $envArgs
 if ($s.ExportType -eq 'Managed') { $exportArgs += '--managed' }
 pac solution export @exportArgs
 if ($LASTEXITCODE -ne 0) { throw "pac solution export failed." }

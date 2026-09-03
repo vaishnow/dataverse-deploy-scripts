@@ -82,6 +82,18 @@ function Resolve-DeploySettings
     }
 }
 
+function Get-EnvArgs
+{
+    # pac's active auth profile is global machine state - any other pac process (another terminal,
+    # a concurrent deploy script) can retarget it between two calls of the same run. Every
+    # org-touching call therefore carries an explicit --environment so a profile flip mid-run
+    # cannot move the target.
+    param([string]$Environment)
+
+    if ($Environment) { return @('--environment', $Environment) }
+    return @()
+}
+
 function Assert-EnvGuard
 {
     param([string]$Url)
@@ -89,11 +101,18 @@ function Assert-EnvGuard
     if (-not $Url) { throw "Env guard: no url resolved for the active environment (check the map)." }
 
     $expectedHost = ([Uri]$Url).Host
-    $who = pac org who | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "pac org who failed." }
-    if ($who -notmatch [Regex]::Escape($expectedHost))
+    # Bound to the mapped url, so this proves the selected profile can actually reach that org
+    # (auth still valid, access granted) rather than reporting wherever the profile happens to point.
+    $who = pac org who --environment $Url 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "Env guard: cannot reach '$Url' with the selected auth profile.`n$who" }
+    # pac can fail to connect yet still exit 0 (expired refresh token prints AADSTS and exits 0),
+    # and on failure it never prints the org block - so require the Org URL line rather than a
+    # substring match anywhere in the output.
+    $m = [Regex]::Match($who, '(?im)^\s*Org URL:\s*(\S+)')
+    if (-not $m.Success) { throw "Env guard: no 'Org URL:' in pac org who output - not connected.`n$who" }
+    if (([Uri]$m.Groups[1].Value).Host -ne $expectedHost)
     {
-        throw "Env guard: active org does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
+        throw "Env guard: connected org '$($m.Groups[1].Value)' does not match map url host '$expectedHost'. Aborting to avoid pushing into the wrong environment.`n$who"
     }
 }
 
@@ -123,9 +142,9 @@ function Assert-TargetInstance
     # Fail if the connected org's friendly/instance name doesn't contain the expected name.
     # Returns the "pac org who" output so the caller can also display it. When $ExpectedInstance
     # is empty the check is skipped (guard opt-in), preserving the prior display-only behavior.
-    param([string]$ExpectedInstance)
+    param([string]$ExpectedInstance, [string]$Environment)
 
-    $who = pac org who | Out-String
+    $who = pac org who @(Get-EnvArgs $Environment) | Out-String
     if ($LASTEXITCODE -ne 0) { throw "pac org who failed." }
     if ($ExpectedInstance -and ($who -notmatch [Regex]::Escape($ExpectedInstance)))
     {
@@ -204,9 +223,9 @@ function Invoke-PacFetch
     # Run a FetchXML query and parse pac's whitespace-aligned table output into objects, one per
     # row, with properties named after the column headers (the requested attribute names).
     # Keep $Xml on ONE line: pac throws XmlException on pretty-printed (indented) FetchXML.
-    param([Parameter(Mandatory)][string]$Xml)
+    param([Parameter(Mandatory)][string]$Xml, [string]$Environment)
 
-    $raw = pac org fetch --xml $Xml 2>&1 | Out-String
+    $raw = pac org fetch --xml $Xml @(Get-EnvArgs $Environment) 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "pac org fetch failed:`n$raw" }
     # pac can crash on the query yet still exit 0, printing a stack-trace banner instead of a table.
     if ($raw -match 'non recoverable error|Exception Type:\s') { throw "pac org fetch errored:`n$raw" }
@@ -262,7 +281,7 @@ function Show-ImportFailure
     # by the solution that owns the missing component; anything else falls back to the platform's
     # "reason given" line. If nothing parses, it points at the raw output (already on screen and in
     # the log) so no detail is ever hidden.
-    param([Parameter(Mandatory)][AllowEmptyString()][string]$Output, [Parameter(Mandatory)][string]$LogPath)
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Output, [Parameter(Mandatory)][string]$LogPath, [string]$Environment)
 
     Set-Content $LogPath $Output
     Write-Host ""
@@ -349,7 +368,7 @@ function Show-ImportFailure
             Write-Host "Nothing was applied - retry once the job below finishes." -ForegroundColor Yellow
             try
             {
-                $jobs = @(Invoke-PacFetch "<fetch><entity name='importjob'><attribute name='solutionname'/><attribute name='progress'/><attribute name='startedon'/><order attribute='startedon' descending='true'/><filter><condition attribute='completedon' operator='null'/></filter></entity></fetch>")
+                $jobs = @(Invoke-PacFetch "<fetch><entity name='importjob'><attribute name='solutionname'/><attribute name='progress'/><attribute name='startedon'/><order attribute='startedon' descending='true'/><filter><condition attribute='completedon' operator='null'/></filter></entity></fetch>" -Environment $Environment)
                 if ($jobs.Count -gt 0)
                 {
                     Write-Host ""
@@ -393,10 +412,10 @@ function Get-PluginAssemblyId
 {
     # Live-resolve a plugin assembly's id via a single filtered FetchXML query. Returns $null when
     # the assembly isn't registered in the active org. Called only on a plugin-id cache miss.
-    param([Parameter(Mandatory)][string]$Name)
+    param([Parameter(Mandatory)][string]$Name, [string]$Environment)
 
     $xml = "<fetch no-lock='true'><entity name='pluginassembly'><attribute name='pluginassemblyid' /><filter><condition attribute='name' operator='eq' value='$Name' /></filter></entity></fetch>"
-    $out = pac org fetch --xml $xml 2>&1 | Out-String
+    $out = pac org fetch --xml $xml @(Get-EnvArgs $Environment) 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "pac org fetch failed for pluginassembly '$Name'.`n$out" }
     $m = [Regex]::Match($out, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
     if ($m.Success) { return $m.Value } else { return $null }

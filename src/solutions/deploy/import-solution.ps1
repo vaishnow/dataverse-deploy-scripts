@@ -51,7 +51,18 @@ pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <staging-env-url>" }
 
 Write-Host "Target profile : $AuthProfile"
-Write-Host (Assert-TargetInstance $cfg.TargetInstance)
+# Read-only, and the only call that still leans on the active profile - it is what resolves the
+# target url in the first place (the map holds no url for the staging instance, only its name).
+$who = Assert-TargetInstance $cfg.TargetInstance
+Write-Host $who
+
+# Bind the import to that url. pac's active auth profile is global machine state: an import runs
+# for minutes, and another pac process re-selecting a profile meanwhile would otherwise retarget it.
+$m = [Regex]::Match($who, '(?im)^\s*Org URL:\s*(\S+)')
+if (-not $m.Success) { throw "Could not read 'Org URL:' from pac org who - refusing to import without an explicit target.`n$who" }
+$targetUrl = $m.Groups[1].Value
+$envArgs = Get-EnvArgs $targetUrl
+
 Write-Host "Solution zip   : $ZipPath"
 Write-Host "Import mode    : $Mode"
 
@@ -61,7 +72,7 @@ if (-not $Force -and $s.ImportRequireConfirm) {
     if ($answer -ne "y") { Write-Host "Aborted."; exit 1 }
 }
 
-$importArgs = @('--path', $ZipPath, '--async', '--max-async-wait-time', $s.ImportMaxAsyncWaitMin)
+$importArgs = @('--path', $ZipPath, '--async', '--max-async-wait-time', $s.ImportMaxAsyncWaitMin) + $envArgs
 switch ($Mode) {
     'upgrade' { $importArgs += '--stage-and-upgrade' }
     'holding' { $importArgs += '--import-as-holding' }
@@ -80,7 +91,7 @@ $importExit = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
 
 if ($importExit -ne 0) {
-    Show-ImportFailure -Output ($importOut | Out-String) -LogPath (Join-Path $cfg.ExportsDir "import-failure.log")
+    Show-ImportFailure -Output ($importOut | Out-String) -LogPath (Join-Path $cfg.ExportsDir "import-failure.log") -Environment $targetUrl
     throw "pac solution import failed (exit $importExit). See the summary above."
 }
 Write-Host "Import completed."
