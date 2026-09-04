@@ -33,6 +33,7 @@ src/solutions/
   audit/    audit.ps1        unpack an exported zip into version-tracked source
   deploy/   deploy-solution.ps1  export-solution.ps1  import-solution.ps1
             push-plugins.ps1  push-webresources.ps1
+  misc/     cleanup-duplicate-entity.ps1  other standalone utilities
   unpacked/ <SolutionName>/  output.log  the git-tracked unpacked source trees (audit output)
   exports/  build output — zips, work folders, build logs (gitignored)
 ```
@@ -45,6 +46,36 @@ Each script selects a named auth profile. Create them once per machine (you sign
 pac auth create --name dev --url <dev-env-url>
 pac auth create --name stg --url <staging-env-url>
 ```
+
+### Multi-instance duplicate cleanup
+
+`misc/cleanup-duplicate-entity.ps1` is a standalone utility with no JSON configuration
+dependency. Edit its config block with an array of entries containing the expected
+instance `Name` and PAC `AuthProfile`, plus the Web API entity set, ID/update fields,
+and one-line FetchXML query, then run it from the `misc\` folder:
+
+```powershell
+$Instances = @(
+    @{ Name = '<DevEnvironmentName>';    AuthProfile = '<srcProfile>' },
+    @{ Name = '<StagingInstanceName>'; AuthProfile = '<targetProfile>' }
+)
+```
+
+These values mirror `srcProfile`, `targetProfile`, `activeEnvironment`, and
+`targetInstance` in `solution-deploy-map.json`. The cleanup script intentionally keeps
+its own editable array so it remains standalone and does not require JSON parsing.
+
+```powershell
+.\cleanup-duplicate-entity.ps1
+```
+
+The script preflight-validates every profile and confirms that `pac env who` contains the
+configured instance name before it performs any data operation. It aborts before mutation
+if any profile is missing or points at the wrong organization. It then processes each instance: one match is updated with
+the configured field set to `true`; multiple matches cause the newest `createdon` record
+to be deleted and the fetch/check cycle to restart. A per-instance deletion cap prevents
+an accidental infinite loop. Updates and deletes use the Dataverse Web API, so `az` must
+be installed and signed in (`az login`) in addition to `pac`.
 
 ## The mapping file
 
