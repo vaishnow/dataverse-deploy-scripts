@@ -47,7 +47,9 @@ if (-not (Test-Path $cfg.UnpackedDir)) { New-Item -ItemType Directory $cfg.Unpac
 $folder = Join-Path $cfg.UnpackedDir $SolutionName
 $log = Join-Path $cfg.UnpackedDir "$($SolutionName)_output.log"
 $temp = "$folder.unpacking"
+$old = "$folder.old"
 if (Test-Path $temp) { Remove-Item $temp -Recurse -Force }
+if (Test-Path $old) { Remove-Item $old -Recurse -Force }
 
 $output = pac solution unpack -z $ZipPath -f $temp -p $PackType
 if ($LASTEXITCODE -ne 0) {
@@ -55,8 +57,25 @@ if ($LASTEXITCODE -ne 0) {
     throw "pac solution unpack failed for $ZipPath"
 }
 
-if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
-Rename-Item $temp $folder
+# Swap the new tree in without destroying the old one first. Deleting $folder and then renaming
+# meant a failed rename left the source tree deleted and the new content stranded in $temp - the
+# rename can fail transiently on a just-written 900-file tree (AV scan or a file watcher holding a
+# handle). Move the old tree aside, retry the swap, and put the old tree back if it cannot complete.
+if (Test-Path $folder) { Rename-Item $folder $old }
+for ($attempt = 1; ; $attempt++)
+{
+    try { Rename-Item $temp $folder; break }
+    catch
+    {
+        if ($attempt -ge 3)
+        {
+            if (Test-Path $old) { Rename-Item $old $folder }
+            throw "Could not swap the unpacked tree into place after $attempt attempts: $($_.Exception.Message)`nThe previous tree was restored; the new content is still in $temp."
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+if (Test-Path $old) { Remove-Item $old -Recurse -Force }
 
 # Same banner strip as the original batch script: drop output lines 4-5 (pac version/timestamp, changes every run)
 $filtered = for ($i = 0; $i -lt $output.Count; $i++) {
