@@ -20,13 +20,23 @@ Requires: pac and az on PATH, with each PAC profile already authenticated.
 # The deployment map defines the available profiles and expected instance names.
 # Keep this standalone array synchronized with its srcProfile/targetProfile entries.
 $Instances = @(
-    @{ Name = '<DevEnvironmentName>';     AuthProfile = '<srcProfile>' },
-    @{ Name = '<StagingInstanceName>';  AuthProfile = '<targetProfile>' }
+    @{ Name = '<DevEnvironmentName>';     AuthProfile = '<srcProfile>' }
+    # @{ Name = '<StagingInstanceName>';  AuthProfile = '<targetProfile>' },
+    # @{ Name = '<QaInstanceName>';  AuthProfile = '<qaProfile>' }
 )
-$EntitySetName = 'accounts'                 # Web API entity set, usually plural
-$EntityIdField = 'accountid'
-$UpdateField = 'new_processed'
-$FetchXml = "<fetch><entity name='account'><attribute name='$EntityIdField'/><attribute name='$UpdateField'/><attribute name='createdon'/><filter><condition attribute='$UpdateField' operator='null'/></filter></entity></fetch>"
+$EntitySetName = '<entitysetname>'                 # Web API entity set, usually plural
+$EntityIdField = '<entityidfield>'
+$UpdateField = '<updatefield>'
+$FetchXml = "<fetch>
+                <entity name='<entitylogicalname>'>
+                    <attribute name='$EntityIdField' />
+                    <attribute name='$UpdateField' />
+                    <attribute name='createdon' />
+                    <filter>
+                        <condition attribute='<filterfield>' operator='eq' value='<filtervalue>' />
+                    </filter>
+                </entity>
+            </fetch>" -replace '\r?\n', ' ' -replace ' {2,}', ' '
 $MaxDuplicateDeletes = 20                   # safety cap per instance
 # -------------------------------------------------------------------------
 
@@ -76,7 +86,7 @@ function Get-FetchRows
         $row = [ordered]@{}
         for ($column = 0; $column -lt $columns.Count; $column++)
         {
-            $start = $columns[$column].Index
+            $start = $columns[$column].Index    
             $end = if ($column + 1 -lt $columns.Count) { $columns[$column + 1].Index } else { $lines[$i].Length }
             $row[$names[$column]] = if ($start -lt $lines[$i].Length) {
                 $length = [Math]::Min($end, $lines[$i].Length) - $start
