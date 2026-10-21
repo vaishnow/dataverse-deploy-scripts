@@ -67,6 +67,10 @@ foreach ($wr in $webresources) {
 }
 if ($missingLocal.Count -gt 0) { throw "Local source file(s) missing:`n  $($missingLocal -join "`n  ")" }
 
+# 1b. Syntax-check the .js sources. The import publishes whatever is packed, so a broken file
+#     would only surface as a console error on a form after it is already live.
+& (Join-Path $PSScriptRoot 'check-js.ps1') -Files @($webresources | ForEach-Object { Join-Path $repoRoot $_.Value })
+
 # 2. Auth + env guard.
 pac auth select --name $AuthProfile
 if ($LASTEXITCODE -ne 0) { throw "pac auth select failed for profile '$AuthProfile'. Run: pac auth create --name $AuthProfile --url <env-url>" }
