@@ -13,7 +13,10 @@ node is not installed, so the push still works on a machine without it.
 .EXAMPLE
 .\check-js.ps1 -Files a.js,b.js
 #>
-param([Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Files)
+param(
+    [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Files,
+    [string]$RepoRoot
+)
 
 $js = @($Files | Where-Object { $_ -like '*.js' })
 if ($js.Count -eq 0) { return }
@@ -27,13 +30,27 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue))
 $failed = @()
 foreach ($f in $js)
 {
-    $out = & node --check $f 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { $failed += "$f`n$($out.Trim())" }
+    # Each stderr line arrives as its own ErrorRecord; join them so node's caret-and-message
+    # block keeps its line breaks instead of collapsing into one run-on line.
+    $out = (& node --check $f 2>&1 | ForEach-Object { $_.ToString() }) -join "`r`n"
+    if ($LASTEXITCODE -ne 0) { $failed += [pscustomobject]@{ File = $f; Output = $out.Trim() } }
 }
 
 if ($failed.Count -gt 0)
 {
-    throw "JavaScript syntax check failed for $($failed.Count) of $($js.Count) file(s):`n`n$($failed -join "`n`n")"
+    # Printed rather than thrown: a throw renders the whole block inside PowerShell's exception
+    # banner, which flattens node's line breaks and buries the caret under the Line/~~~~ frame.
+    Write-Host ''
+    Write-Host "JavaScript syntax check FAILED - $($failed.Count) of $($js.Count) file(s)" -ForegroundColor Red
+    foreach ($f in $failed)
+    {
+        Write-Host ''
+        $name = if ($RepoRoot -and $f.File.StartsWith($RepoRoot)) { $f.File.Substring($RepoRoot.Length).TrimStart('\') } else { $f.File }
+        Write-Host "  $name" -ForegroundColor Red
+        foreach ($line in ($f.Output -split "`r?`n")) { Write-Host "    $line" -ForegroundColor DarkRed }
+    }
+    Write-Host ''
+    throw "JavaScript syntax check failed - see the errors above. Nothing was pushed."
 }
 
-Write-Host "JavaScript syntax check passed ($($js.Count) file(s))."
+Write-Host "JavaScript syntax check passed ($($js.Count) file(s))." -ForegroundColor Green
