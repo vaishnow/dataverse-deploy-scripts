@@ -63,6 +63,7 @@ function Resolve-DeploySettings
     $exp = if ($MapSettings) { $MapSettings.solutionExport } else { $null }
     $imp = if ($MapSettings) { $MapSettings.import } else { $null }
     $plg = if ($MapSettings) { $MapSettings.pluginPush } else { $null }
+    $wrp = if ($MapSettings) { $MapSettings.webresourcePush } else { $null }
 
     [pscustomobject]@{
         ExportType             = Get-OrDefault $exp 'type' 'Managed'
@@ -76,6 +77,7 @@ function Resolve-DeploySettings
         ImportSkipLowerVersion = [bool](Get-OrDefault $imp 'skipLowerVersion' $false)
         ImportForceOverwrite   = [bool](Get-OrDefault $imp 'forceOverwrite' $false)
         ImportRequireConfirm   = [bool](Get-OrDefault $imp 'requireConfirm' $true)
+        WebresourceSyntaxCheck = Get-OrDefault $wrp 'syntaxCheck' 'block'
         PluginConfiguration    = Get-OrDefault $plg 'configuration' 'Debug'
         PluginMsbuildVerbosity = Get-OrDefault $plg 'msbuildVerbosity' 'minimal'
         PluginRestore          = [bool](Get-OrDefault $plg 'restore' $false)

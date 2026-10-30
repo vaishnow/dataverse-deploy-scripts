@@ -10,13 +10,22 @@ import. node --check parses each file and reports the error with its line, befor
 Only .js files are checked (HTML/CSS/image resources are passed through). Skips silently when
 node is not installed, so the push still works on a machine without it.
 
+-Mode comes from solution-deploy-map.json (settings.webresourcePush.syntaxCheck):
+  block  report and abort the push (default)
+  warn   report but let the push continue with the broken file
+  off    do not check at all
+
 .EXAMPLE
 .\check-js.ps1 -Files a.js,b.js
+.\check-js.ps1 -Files a.js -Mode warn
 #>
 param(
     [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Files,
-    [string]$RepoRoot
+    [string]$RepoRoot,
+    [ValidateSet('block', 'warn', 'off')][string]$Mode = 'block'
 )
+
+if ($Mode -eq 'off') { return }
 
 $js = @($Files | Where-Object { $_ -like '*.js' })
 if ($js.Count -eq 0) { return }
@@ -50,6 +59,11 @@ if ($failed.Count -gt 0)
         foreach ($line in ($f.Output -split "`r?`n")) { Write-Host "    $line" -ForegroundColor DarkRed }
     }
     Write-Host ''
+    if ($Mode -eq 'warn')
+    {
+        Write-Warning "Syntax check is set to 'warn' - continuing, and the broken file(s) above will be pushed as-is."
+        return
+    }
     throw "JavaScript syntax check failed - see the errors above. Nothing was pushed."
 }
 

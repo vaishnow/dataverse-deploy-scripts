@@ -21,6 +21,9 @@
       "forceOverwrite": false,
       "requireConfirm": true
     },
+    "webresourcePush": {
+      "syntaxCheck": "block"
+    },
     "pluginPush": {
       "configuration": "Debug",
       "msbuildVerbosity": "minimal",
