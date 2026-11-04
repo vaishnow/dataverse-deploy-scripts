@@ -10,7 +10,9 @@ For each plugin listed in solution-deploy-map.json under the solution's "plugins
      (id is org-global). -RefreshIds forces a re-fetch of all.
   4. MSBuild every csproj (net462 classic project). A build failure is non-fatal: it is
      warned in red, collected, and skipped so the remaining plugins still push.
-  5. pac plugin push --type Assembly -> upload each rebuilt DLL to its existing assembly
+  5. Obfuscate the assemblies opted in via settings.pluginPush (obfuscate + obfuscateOnly),
+     writing the result under exports\obfuscated\ so bin\ keeps the clean build
+  6. pac plugin push --type Assembly -> upload each rebuilt DLL to its existing assembly
 
 Updates the assembly binary only. The assembly must already be registered in the target org
 (push updates an existing assembly); brand-new plugin types/steps still need registering via
@@ -103,6 +105,10 @@ Remove-Item $buildLog -ErrorAction SilentlyContinue
 $verbosity = $cfg.Settings.PluginMsbuildVerbosity
 $failedBuilds = @()
 $built = @()
+$obfuscated = @()
+if ($cfg.Settings.PluginObfuscate -and $cfg.Settings.PluginObfuscateOnly.Count -eq 0) {
+    Write-Warning "settings.pluginPush.obfuscate is true but obfuscateOnly is empty - every assembly will be pushed unobfuscated."
+}
 foreach ($j in $jobs) {
     Write-Host "Building $($j.Name) ($Configuration)..."
     "===== $($j.Name) ($Configuration) =====" | Add-Content $buildLog
@@ -123,6 +129,18 @@ foreach ($j in $jobs) {
         continue
     }
 
+    # Obfuscate before the push when this plugin is opted in. Unlike a build failure this is
+    # fatal: pushing the clean DLL after the config asked for an obfuscated one would quietly
+    # defeat the whole point.
+    if ($cfg.Settings.PluginObfuscate -and $cfg.Settings.PluginObfuscateOnly -contains $j.Name) {
+        $dll = & (Join-Path $PSScriptRoot 'obfuscate-assembly.ps1') -Dll $dll -Csproj $j.Csproj `
+            -OutDir (Join-Path $cfg.ExportsDir 'obfuscated') `
+            -ObprojTemplate (Join-Path $repoRoot $cfg.Settings.PluginObprojTemplate) `
+            -ObfuscatorPath $cfg.Settings.PluginObfuscatorPath
+        Write-Host "  obfuscated -> $dll"
+        $obfuscated += $j.Name
+    }
+
     $built += [pscustomobject]@{ Name = $j.Name; PluginId = $j.PluginId; Dll = $dll }
 }
 
@@ -134,7 +152,7 @@ foreach ($b in $built) {
     Write-Host "  pushed $($b.Name) -> $($b.PluginId)"
 }
 
-Write-Host "Pushed $($built.Count) of $($jobs.Count) plugin assembly(ies) into '$Environment'."
+Write-Host "Pushed $($built.Count) of $($jobs.Count) plugin assembly(ies) into '$Environment' ($($obfuscated.Count) obfuscated)."
 
 # Final red summary of any builds that were skipped.
 if ($failedBuilds.Count -gt 0) {

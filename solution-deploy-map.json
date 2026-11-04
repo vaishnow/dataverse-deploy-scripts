@@ -27,7 +27,13 @@
     "pluginPush": {
       "configuration": "Debug",
       "msbuildVerbosity": "minimal",
-      "restore": false
+      "restore": false,
+      "obfuscate": false,
+      "obfuscateOnly": [
+        "<AssemblyName>"
+      ],
+      "obfuscatorPath": "C:\\Program Files (x86)\\LogicNP Software\\Crypto Obfuscator For .Net 2018\\co.exe",
+      "obprojTemplate": "src/Obfuscator.obproj"
     }
   },
   "environments": {

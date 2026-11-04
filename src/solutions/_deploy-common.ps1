@@ -81,6 +81,10 @@ function Resolve-DeploySettings
         PluginConfiguration    = Get-OrDefault $plg 'configuration' 'Debug'
         PluginMsbuildVerbosity = Get-OrDefault $plg 'msbuildVerbosity' 'minimal'
         PluginRestore          = [bool](Get-OrDefault $plg 'restore' $false)
+        PluginObfuscate        = [bool](Get-OrDefault $plg 'obfuscate' $false)
+        PluginObfuscateOnly    = @(Get-OrDefault $plg 'obfuscateOnly' @())
+        PluginObfuscatorPath   = Get-OrDefault $plg 'obfuscatorPath' ''
+        PluginObprojTemplate   = Get-OrDefault $plg 'obprojTemplate' 'src/Obfuscator.obproj'
     }
 }
 
