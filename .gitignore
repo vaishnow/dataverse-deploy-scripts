@@ -21,3 +21,9 @@ Thumbs.db
 # Deployment toolkit output
 ##############################################
 src/solutions/exports/
+
+##############################################
+# Crypto Obfuscator GUI runs default to OutputPath="." and drop these beside the project file.
+##############################################
+CryptoObfuscator_Output/
+*.obproj.map
