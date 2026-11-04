@@ -137,7 +137,7 @@ foreach ($j in $jobs) {
             -OutDir (Join-Path $cfg.ExportsDir 'obfuscated') `
             -ObprojTemplate (Join-Path $repoRoot $cfg.Settings.PluginObprojTemplate) `
             -ObfuscatorPath $cfg.Settings.PluginObfuscatorPath
-        Write-Host "  obfuscated -> $dll"
+        Write-Host "  obfuscated -> $dll" -ForegroundColor Yellow
         $obfuscated += $j.Name
     }
 
@@ -149,10 +149,16 @@ if ($built.Count -eq 0) { throw "All plugin builds failed; nothing to push (see 
 foreach ($b in $built) {
     pac plugin push @envArgs --type Assembly --pluginId $b.PluginId --pluginFile $b.Dll
     if ($LASTEXITCODE -ne 0) { throw "pac plugin push failed for $($b.Name)." }
-    Write-Host "  pushed $($b.Name) -> $($b.PluginId)"
+    # Green for the push, with a yellow obfuscated marker on the same line so a scan of the output
+    # shows at a glance which assemblies went up protected.
+    Write-Host "  pushed $($b.Name) -> $($b.PluginId)" -ForegroundColor Green -NoNewline
+    if ($obfuscated -contains $b.Name) { Write-Host "  [obfuscated]" -ForegroundColor Yellow -NoNewline }
+    Write-Host ""
 }
 
-Write-Host "Pushed $($built.Count) of $($jobs.Count) plugin assembly(ies) into '$Environment' ($($obfuscated.Count) obfuscated)."
+Write-Host "Pushed $($built.Count) of $($jobs.Count) plugin assembly(ies) into '$Environment'" -ForegroundColor Green -NoNewline
+if ($obfuscated.Count -gt 0) { Write-Host " ($($obfuscated.Count) obfuscated)" -ForegroundColor Yellow -NoNewline }
+Write-Host ""
 
 # Final red summary of any builds that were skipped.
 if ($failedBuilds.Count -gt 0) {
