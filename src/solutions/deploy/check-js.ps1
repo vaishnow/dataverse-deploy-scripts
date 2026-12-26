@@ -27,6 +27,9 @@ param(
 
 if ($Mode -eq 'off') { return }
 
+# Windows PowerShell 5.1 turns node's stderr into a terminating error under the caller's EAP=Stop.
+$ErrorActionPreference = 'Continue'
+
 $js = @($Files | Where-Object { $_ -like '*.js' })
 if ($js.Count -eq 0) { return }
 
