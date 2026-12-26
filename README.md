@@ -20,6 +20,7 @@ The scripts themselves are generic. Everything environment-specific lives in one
 
 - [Power Platform CLI](https://learn.microsoft.com/power-platform/developer/cli/introduction) (`pac`) on `PATH`.
 - Windows PowerShell 5.1 or PowerShell 7+.
+- **Optional:** Node.js, to syntax-check `.js` web resources before a push.
 - **For plugin builds only:** Visual Studio or Build Tools (MSBuild is located automatically via `vswhere`), with NuGet packages already restored - or set `pluginPush.restore` to `true` in the map.
 
 ## Installing into a repo
@@ -34,7 +35,8 @@ The toolkit expects a fixed shape: the scripts two levels down, the config at th
    - `targetInstance` - the staging org's friendly name; the import refuses to run without it
    - `environments.<env>.url`, and the `plugins` / `webresources` asset lists
 4. Delete the sample rows in `plugin-ids.json` (or the whole file) - `push-plugins.ps1` resolves and caches real assembly ids on first run.
-5. Create the two auth profiles once per machine:
+5. Only if you obfuscate plugins: copy `src/Obfuscator.obproj` to `<host-repo>/src/`, then set `pluginPush.obfuscate` and `obfuscateOnly` in the map.
+6. Create the two auth profiles once per machine:
 
    ```powershell
    pac auth create --name <srcProfile> --url <dev-env-url>
@@ -54,8 +56,12 @@ All under `src/solutions/`. Each takes its defaults from the map; every identifi
 | `deploy/import-solution.ps1` | Imports a managed zip into staging (async, plugins activated), with a mandatory target-org guard and a parsed explanation of any failure. |
 | `deploy/push-plugins.ps1` | MSBuilds each mapped plugin assembly and uploads it via `pac plugin push`. |
 | `deploy/push-webresources.ps1` | Pushes mapped web-resource files into dev through a solution export/pack/import round-trip. |
+| `deploy/check-js.ps1` | Syntax-checks `.js` files with node; called by the web-resource push. |
+| `deploy/obfuscate-assembly.ps1` | Obfuscates and re-signs one plugin assembly; called by the plugin push when enabled. |
+| `deploy/refresh-auth.ps1` | Re-creates expired `pac` auth profiles. Fill in its `$profiles` block first. |
 | `audit/audit.ps1` | Unpacks an exported zip into a version-tracked source tree, optionally staging and committing it. |
 | `misc/dump-webresources.ps1` | Standalone: lists a solution's web resources and can add them all to another solution. |
+| `misc/cleanup-duplicate-entity.ps1` | Standalone: **deletes** duplicate records matching a query and sets a flag on the one left. Edit its config block first; needs `az`. |
 | `_deploy-common.ps1` | Shared helpers (config loader, env guards, version bump, import-failure parsing, plugin-id cache). Dot-sourced, not run directly. |
 
 ## Safety

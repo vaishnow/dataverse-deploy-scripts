@@ -32,7 +32,8 @@ src/solutions/
   _deploy-common.ps1     shared config loader (reads ..\..\solution-deploy-map.json)
   audit/    audit.ps1        unpack an exported zip into version-tracked source
   deploy/   deploy-solution.ps1  export-solution.ps1  import-solution.ps1
-            push-plugins.ps1  push-webresources.ps1
+            push-plugins.ps1  push-webresources.ps1  check-js.ps1
+            obfuscate-assembly.ps1  refresh-auth.ps1
   misc/     cleanup-duplicate-entity.ps1  other standalone utilities
   unpacked/ <SolutionName>/  output.log  the git-tracked unpacked source trees (audit output)
   exports/  build output — zips, work folders, build logs (gitignored)
@@ -45,6 +46,14 @@ Each script selects a named auth profile. Create them once per machine (you sign
 ```powershell
 pac auth create --name dev --url <dev-env-url>
 pac auth create --name stg --url <staging-env-url>
+```
+
+When a sign-in expires (`AADSTS70043`; conditional access can cap the refresh token), re-create the profiles with `deploy\refresh-auth.ps1`. Fill in the profile names and urls in its `$profiles` block first; the names must match `srcProfile` / `targetProfile` in the map.
+
+```powershell
+.\refresh-auth.ps1                 # re-create staging, then dev; leaves dev selected
+.\refresh-auth.ps1 -Target dev     # one profile only
+.\refresh-auth.ps1 -DeviceCode     # print a device code instead of opening a browser
 ```
 
 ### Multi-instance duplicate cleanup
@@ -117,7 +126,7 @@ Top-level config keys (every script reads its defaults from these; params overri
 Asset keys:
 
 - **`url`** — used by the env guard: each push verifies the active `pac` org's host matches this before doing anything.
-- **`webresources`** — key is the Dynamics logical name (e.g. `md_/Leasing/Scripts/Foo.js`, extension optional), value is the local source file. Add a line per web resource you want pushable.
+- **`webresources`** — key is the Dynamics logical name (e.g. `<publisher_/path/to/script.js>`, extension optional), value is the local source file. Add a line per web resource you want pushable.
 - **`plugins`** — key is the assembly name (must match both the built DLL name and the unpacked `PluginAssemblies\<name>-<guid>` folder), value is the `.csproj`. Add a line per plugin.
 
 Only mapped assets are pushed. To push something new, add it here first.
@@ -142,7 +151,16 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
     "forceOverwrite": false,
     "requireConfirm": true
   },
-  "pluginPush": { "configuration": "Debug", "msbuildVerbosity": "minimal", "restore": false }
+  "webresourcePush": { "syntaxCheck": "block" },
+  "pluginPush": {
+    "configuration": "Debug",
+    "msbuildVerbosity": "minimal",
+    "restore": false,
+    "obfuscate": false,
+    "obfuscateOnly": ["<AssemblyName>"],
+    "obfuscatorPath": "<path/to/co.exe>",
+    "obprojTemplate": "src/Obfuscator.obproj"
+  }
 }
 ```
 
@@ -159,9 +177,14 @@ An optional top-level `settings` block tunes how the scripts operate. **Every ke
 | `import.skipLowerVersion` | `false` | `--skip-lower-version` (idempotent re-import). |
 | `import.forceOverwrite` | `false` | `--force-overwrite` (overwrite unmanaged customizations). |
 | `import.requireConfirm` | `true` | Show the y/N prompt before import. `-Force` always skips it regardless. |
+| `webresourcePush.syntaxCheck` | `block` | `node --check` on every mapped `.js` source before the push. `block` = abort on a syntax error, `warn` = report and push anyway, `off` = skip. Skipped with a warning when `node` is not on `PATH`. |
 | `pluginPush.configuration` | `Debug` | Build configuration for `push-plugins` / `deploy -PushAssets`. |
 | `pluginPush.msbuildVerbosity` | `minimal` | MSBuild `/v:` level. |
 | `pluginPush.restore` | `false` | Run MSBuild `/restore` before build (removes the "restore in Visual Studio first" prerequisite). |
+| `pluginPush.obfuscate` | `false` | Obfuscate the assemblies listed in `obfuscateOnly` before pushing them. Needs a licensed Crypto Obfuscator install. |
+| `pluginPush.obfuscateOnly` | (empty) | Assembly names to obfuscate. Every other plugin is pushed as built. |
+| `pluginPush.obfuscatorPath` | (empty) | Path to `co.exe`. Falls back to `co.exe` on `PATH`. |
+| `pluginPush.obprojTemplate` | `src/Obfuscator.obproj` | Crypto Obfuscator project used as the settings template, relative to the map's folder. |
 
 The **webresource round-trip stays Unmanaged** regardless of `solutionExport.type` — it must be editable to overwrite content, so it is not a setting.
 
@@ -175,6 +198,9 @@ The **webresource round-trip stays Unmanaged** regardless of `solutionExport.typ
 | `import-solution.ps1` | Import a managed zip into staging (async, plugins activated). |
 | `deploy-solution.ps1` | Chain: optional asset push → export → import. |
 | `audit.ps1` | Unpack a solution zip into the version-tracked source tree, optionally stage + commit. |
+| `check-js.ps1` | Syntax-check `.js` files with node. Called by `push-webresources.ps1`. |
+| `obfuscate-assembly.ps1` | Obfuscate and re-sign one built assembly. Called by `push-plugins.ps1`. |
+| `refresh-auth.ps1` | Re-create expired `pac` auth profiles. |
 | `_deploy-common.ps1` | Shared helpers dot-sourced by the others: `Get-DeployConfig` (reads the map config), `Assert-EnvGuard`, and the plugin-id cache helpers. Not run directly. |
 | `plugin-ids.json` | Generated, env-keyed cache of resolved plugin assembly ids (repo root). Written by `push-plugins.ps1` on a cache miss; committed so the team skips re-fetching. |
 
@@ -202,6 +228,8 @@ Updates the **assembly binary only**, and the assembly **must already be registe
 | `-SolutionName` | map config (`activeSolution`) | Which map solution's `plugins` block to read. |
 | `-Environment` | map config (`activeEnvironment`) | Which map environment. |
 | `-MapPath` | `..\..\solution-deploy-map.json` | Mapping file. |
+
+**Obfuscation** (off by default) runs between build and push for the assemblies in `pluginPush.obfuscateOnly`. The result goes to `exports\obfuscated\`, so `bin\` keeps the clean build. The assembly is re-signed with the csproj's own key, and the run aborts if the public key token changes or no output is produced. Keep `ObfuscationDisposition="1"` in the template: it leaves public types unrenamed, and renaming a registered plugin class would silently stop its steps.
 
 ### push-webresources.ps1
 
@@ -290,6 +318,7 @@ Pushes plugins + web resources to dev (published), exports the managed solution,
 ## Safety
 
 - **Env guard** — both push scripts verify the active `pac` org host matches the map `url` before touching anything, so a re-pointed profile can't push into the wrong environment.
+- **Explicit target** - after the guard, every org call is bound to the resolved url with `--environment`, so another `pac` process switching the active profile mid-run cannot redirect it.
 - **Dev only for pushes** — pushes target dev (the recoverable source env); they never write to staging.
 - **Fail-fast, all-or-nothing** — missing local files, missing csproj, unresolved plugin ids, or web resources absent from the export all throw *before* any build/copy/upload.
 - **Failure leaves evidence** — on failure the push work folder under `exports\` is kept for inspection (cleaned only on success). `exports\` is gitignored.

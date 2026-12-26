@@ -13,7 +13,7 @@ do NOT renew the token; the profile has to be deleted and created again.
 Steps, for each -Target (default: stg then dev):
   1. Delete the existing profile, if there is one
   2. pac auth create with the same name and environment url (interactive browser sign-in)
-  3. Re-select the -Select profile (default stg) as the active one
+  3. Re-select the -Select profile (default dev) as the active one
   4. pac org who against each re-created environment, to prove the new sign-in works
 
 Profile names must match srcProfile / targetProfile in solution-deploy-map.json (the other deploy
@@ -36,7 +36,7 @@ Profile indexes change after a refresh (a re-created profile is appended). Alway
 --environment explicitly to pac and do not rely on an index.
 
 .EXAMPLE
-.\refresh-auth.ps1                       # refresh staging then Dev (browser sign-in), leave staging selected
+.\refresh-auth.ps1                       # refresh staging then Dev (browser sign-in), leave Dev selected
 .\refresh-auth.ps1 -Target dev           # refresh Dev only
 .\refresh-auth.ps1 -Target qa -Select qa # refresh QA and make it the active profile
 .\refresh-auth.ps1 -DeviceCode           # print a device code instead of opening a browser
